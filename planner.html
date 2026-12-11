@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retirement Income Planner</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--mute:#667085;--line:#e2e6ec;--acc:#1f6feb;--warn:#b42318;--warnbg:#fef3f2}
+@media(prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1b212a;--ink:#e8ecf2;--mute:#9aa4b2;--line:#2e3744;--acc:#6aa5ff;--warn:#ff9b92;--warnbg:#3a1d1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mute);gap:3px;min-width:110px;flex:1}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 8px;width:100%}
+label.chk{flex-direction:row;align-items:center;gap:6px;min-width:90px;flex:0 0 auto;padding-top:18px}
+label.chk input{width:auto}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:7px 12px;cursor:pointer}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.x{color:var(--warn)}
+.src{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+.src .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-weight:600}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:6px 10px;margin-top:8px;font-size:13px}
+.tw{overflow:auto;max-height:520px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:separate;border-spacing:0;font-size:13px;width:100%}
+th,td{padding:6px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:var(--card);white-space:normal;line-height:1.2;vertical-align:bottom;z-index:2}
+th:first-child,td:first-child{position:sticky;left:0;background:var(--card);text-align:left;z-index:1}
+th:first-child{z-index:3}
+tr.tot td{font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#tip{position:fixed;pointer-events:none;background:#000d;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;white-space:pre}
+.note{font-size:12px;color:var(--mute)}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+</style></head><body><div class="wrap">
+<h1>Retirement Income Planner</h1>
+<p class="sub">Enter Social Security, pensions and other income streams with start and end years. Get a year-by-year schedule and a file you can load into a Roth conversion forecaster. Everything runs in your browser; nothing is stored or sent anywhere.</p>
+
+<div class="card"><h2>Plan</h2>
+<div class="row">
+<label>Plan start year<input id="ps" type="number" value="2026"></label>
+<label>Plan end year<input id="pe" type="number" value="2060"></label>
+<label>Person 1 name<input id="n1" value="Person 1"></label>
+<label>Person 1 birth year<input id="b1" type="number" placeholder="e.g. 1960"></label>
+<label>Person 2 name<input id="n2" value="Person 2"></label>
+<label>Person 2 birth year<input id="b2" type="number" placeholder="optional"></label>
+</div></div>
+
+<div class="card"><h2>Income sources</h2>
+<div class="btns" style="margin-bottom:12px">
+<button class="p" data-add="ss">+ Social Security</button>
+<button class="p" data-add="pension">+ Pension</button>
+<button class="p" data-add="annuity">+ Annuity / other</button>
+<button id="ex">Load example</button>
+</div>
+<div id="srcs"></div></div>
+
+<div class="card"><h2>Schedule</h2>
+<div id="chart"></div><div class="legend" id="legend"></div>
+<div class="tw" style="margin-top:12px"><table id="tbl"></table></div>
+<p class="note">First year is prorated from the start month. End year is included. "Lifetime" runs to the plan end year. COLA compounds from the "stated as of" year.</p>
+</div>
+
+<div class="card"><h2>Save / load</h2>
+<div class="btns">
+<button class="p" id="dj">Download JSON (for forecaster)</button>
+<button id="dc">Download CSV</button>
+<button id="lj">Load JSON…</button>
+<input type="file" id="fi" accept=".json,application/json" hidden>
+</div><div id="msg" class="note" style="margin-top:8px"></div>
+<p class="note">Next step: open the <a href="/">Roth Conversion Forecaster</a> and use "Load income file". Estimates only; not tax or financial advice.</p></div>
+</div><div id="tip"></div>
+<script>
+const $=id=>document.getElementById(id);
+const COLORS=['#2f6fed','#e8590c','#2b9a66','#9c36b5','#d6a100','#0a9bb5','#c92a2a','#5c7080'];
+let sources=[];
+const DEF={ss:{type:'ss',label:'Social Security',taxablePercent:85,cola:2.5},pension:{type:'pension',label:'Pension',taxablePercent:100,cola:0},annuity:{type:'annuity',label:'Annuity',taxablePercent:100,cola:0}};
+function newSrc(k){const d=DEF[k];return{label:d.label,type:d.type,owner:'p1',amount:0,frequency:'month',startYear:+$('ps').value,startMonth:1,endYear:null,cola:d.cola,taxablePercent:d.taxablePercent,amountAsOf:'today'}}
+const num=v=>isFinite(parseFloat(v))?parseFloat(v):0;
+const fmt=n=>Math.round(n).toLocaleString('en-US');
+function planYears(){const a=+$('ps').value,b=+$('pe').value;const o=[];for(let y=a;y<=b;y++)o.push(y);return o}
+function amt(s,y){
+ const pe=+$('pe').value,end=s.endYear==null?pe:s.endYear;
+ if(y<s.startYear||y>end)return 0;
+ const annual=s.amount*(s.frequency==='month'?12:1);
+ const base=s.amountAsOf==='start'?s.startYear:+$('ps').value;
+ let v=annual*Math.pow(1+s.cola/100,Math.max(0,y-base));
+ if(y===s.startYear)v*=(13-s.startMonth)/12;
+ return v}
+function schedule(){return planYears().map(y=>{const by={};let t=0,tx=0;sources.forEach((s,i)=>{const v=amt(s,y);by[uniq(i)]=v;t+=v;tx+=v*s.taxablePercent/100});return{year:y,total:t,taxable:tx,bySource:by}})}
+function uniq(i){const l=sources[i].label||'Source';const same=sources.filter((s,j)=>j<i&&(s.label||'Source')===l).length;return same?l+' ('+(same+1)+')':l}
+function render(){
+ const box=$('srcs');box.innerHTML='';
+ sources.forEach((s,i)=>{
+  const d=document.createElement('div');d.className='src';
+  const w=[];if(s.endYear!=null&&s.endYear<s.startYear)w.push('End year is before start year.');
+  if(s.startMonth<1||s.startMonth>12)w.push('Start month must be 1–12.');
+  d.innerHTML=`<div class="hd"><span style="color:${COLORS[i%8]}">● ${esc(s.label)}</span><button class="x" data-del="${i}">Remove</button></div>
+  <div class="row">
+  <label>Label<input data-i="${i}" data-k="label" value="${esc(s.label)}"></label>
+  <label>Type<select data-i="${i}" data-k="type"><option value="ss">Social Security</option><option value="pension">Pension</option><option value="annuity">Annuity</option><option value="other">Other</option></select></label>
+  <label>Owner<select data-i="${i}" data-k="owner"><option value="p1">Person 1</option><option value="p2">Person 2</option><option value="joint">Joint</option></select></label>
+  <label>Amount ($)<input type="number" min="0" data-i="${i}" data-k="amount" value="${s.amount}"></label>
+  <label>Per<select data-i="${i}" data-k="frequency"><option value="month">month</option><option value="year">year</option></select></label>
+  </div><div class="row" style="margin-top:8px">
+  <label>Start year<input type="number" data-i="${i}" data-k="startYear" value="${s.startYear}"></label>
+  <label>Start month (1–12)<input type="number" min="1" max="12" data-i="${i}" data-k="startMonth" value="${s.startMonth}"></label>
+  <label>End year<input type="number" data-i="${i}" data-k="endYear" value="${s.endYear==null?'':s.endYear}" ${s.endYear==null?'disabled':''}></label>
+  <label class="chk"><input type="checkbox" data-i="${i}" data-k="life" ${s.endYear==null?'checked':''}>Lifetime</label>
+  <label>COLA % / yr<input type="number" step="0.1" data-i="${i}" data-k="cola" value="${s.cola}"></label>
+  <label>Taxable %<input type="number" min="0" max="100" data-i="${i}" data-k="taxablePercent" value="${s.taxablePercent}"></label>
+  <label>Amount stated as of<select data-i="${i}" data-k="amountAsOf"><option value="today">Plan start year</option><option value="start">Start year</option></select></label>
+  </div>${w.map(x=>`<div class="warn">${x}</div>`).join('')}`;
+  box.appendChild(d);
+  ['type','owner','frequency','amountAsOf'].forEach(k=>{d.querySelector(`select[data-k=${k}]`).value=s[k]});
+ });
+ if(!sources.length)box.innerHTML='<p class="note">No income sources yet. Add one above or load the example.</p>';
+ table();
+}
+function esc(t){return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function table(){
+ const sch=schedule(),b1=+$('b1').value,b2=+$('b2').value;
+ let h='<tr><th>Year</th>';if(b1)h+=`<th>${esc($('n1').value)} age</th>`;if(b2)h+=`<th>${esc($('n2').value)} age</th>`;
+ sources.forEach((s,i)=>h+=`<th>${esc(uniq(i))}</th>`);h+='<th>Total</th><th>Taxable</th><th>Tax-free</th></tr>';
+ sch.forEach(r=>{h+=`<tr><td>${r.year}</td>`;if(b1)h+=`<td>${r.year-b1}</td>`;if(b2)h+=`<td>${r.year-b2}</td>`;
+  sources.forEach((s,i)=>{const v=r.bySource[uniq(i)];h+=`<td>${v?'$'+fmt(v):'–'}</td>`});
+  h+=`<td><b>$${fmt(r.total)}</b></td><td>$${fmt(r.taxable)}</td><td>$${fmt(r.total-r.taxable)}</td></tr>`});
+ const sum=k=>sch.reduce((a,r)=>a+(k==='tax-free'?r.total-r.taxable:r[k]),0);
+ h+=`<tr class="tot"><td>Sum</td>${b1?'<td></td>':''}${b2?'<td></td>':''}`;
+ sources.forEach((s,i)=>h+=`<td>$${fmt(sch.reduce((a,r)=>a+r.bySource[uniq(i)],0))}</td>`);
+ h+=`<td>$${fmt(sum('total'))}</td><td>$${fmt(sum('taxable'))}</td><td>$${fmt(sum('tax-free'))}</td></tr>`;
+ $('tbl').innerHTML=h;chart(sch);
+}
+function chart(sch){
+ const W=1000,H=260,m={l:56,r:8,t:8,b:24};const max=Math.max(1,...sch.map(r=>r.total))*1.08;
+ const n=sch.length||1,bw=(W-m.l-m.r)/n;let s=`<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Income by year">`;
+ for(let k=0;k<=4;k++){const v=max*k/4,y=H-m.b-(H-m.t-m.b)*k/4;s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="currentColor" opacity=".12"/><text x="${m.l-6}" y="${y+4}" font-size="11" text-anchor="end" fill="currentColor" opacity=".6">$${v>=1e3?Math.round(v/1e3)+'K':Math.round(v)}</text>`}
+ sch.forEach((r,j)=>{let y0=H-m.b;const x=m.l+j*bw+bw*.12,w=bw*.76;
+  sources.forEach((src,i)=>{const v=r.bySource[uniq(i)];if(!v)return;const h=v/max*(H-m.t-m.b);y0-=h;s+=`<rect x="${x}" y="${y0}" width="${w}" height="${h}" fill="${COLORS[i%8]}"/>`});
+  s+=`<rect class="hit" data-j="${j}" x="${m.l+j*bw}" y="${m.t}" width="${bw}" height="${H-m.t-m.b}" fill="transparent"/>`;
+  if(n<=20||j%Math.ceil(n/12)===0)s+=`<text x="${x+w/2}" y="${H-8}" font-size="11" text-anchor="middle" fill="currentColor" opacity=".6">${r.year}</text>`});
+ $('chart').innerHTML=s+'</svg>';
+ $('legend').innerHTML=sources.map((x,i)=>`<span><i style="background:${COLORS[i%8]}"></i>${esc(uniq(i))}</span>`).join('');
+ $('chart').querySelectorAll('.hit').forEach(el=>{
+  el.onmousemove=e=>{const r=sch[+el.dataset.j];const t=$('tip');t.style.display='block';t.style.left=e.clientX+12+'px';t.style.top=e.clientY+12+'px';
+   t.textContent=r.year+'\n'+sources.map((x,i)=>uniq(i)+': $'+fmt(r.bySource[uniq(i)])).join('\n')+'\nTotal: $'+fmt(r.total)};
+  el.onmouseleave=()=>$('tip').style.display='none'})
+}
+function model(){const sch=schedule();return{schema:'income-streams/v1',planStartYear:+$('ps').value,planEndYear:+$('pe').value,
+ people:[{name:$('n1').value,birthYear:+$('b1').value||null},{name:$('n2').value,birthYear:+$('b2').value||null}],
+ sources:sources.map(s=>({...s})),schedule:sch.map(r=>({year:r.year,total:Math.round(r.total),taxable:Math.round(r.taxable),bySource:Object.fromEntries(Object.entries(r.bySource).map(([k,v])=>[k,Math.round(v)]))}))}}
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+function csv(){const sch=schedule();const q=t=>'"'+String(t).replace(/"/g,'""')+'"';
+ const head=['Year',...sources.map((s,i)=>uniq(i)),'Total','Taxable','Tax-free'];
+ return [head.map(q).join(','),...sch.map(r=>[r.year,...sources.map((s,i)=>Math.round(r.bySource[uniq(i)])),Math.round(r.total),Math.round(r.taxable),Math.round(r.total-r.taxable)].join(','))].join('\n')}
+function load(o){
+ if(!o||o.schema!=='income-streams/v1'||!Array.isArray(o.sources))throw new Error('Not an income-streams/v1 file.');
+ $('ps').value=o.planStartYear;$('pe').value=o.planEndYear;
+ const p=o.people||[];$('n1').value=(p[0]&&p[0].name)||'Person 1';$('b1').value=(p[0]&&p[0].birthYear)||'';$('n2').value=(p[1]&&p[1].name)||'Person 2';$('b2').value=(p[1]&&p[1].birthYear)||'';
+ sources=o.sources.map(s=>({label:s.label||'Source',type:s.type||'other',owner:s.owner||'p1',amount:num(s.amount),frequency:s.frequency==='year'?'year':'month',startYear:num(s.startYear),startMonth:s.startMonth||1,endYear:s.endYear==null?null:num(s.endYear),cola:num(s.cola),taxablePercent:s.taxablePercent==null?100:num(s.taxablePercent),amountAsOf:s.amountAsOf==='start'?'start':'today'}));
+ render()}
+document.addEventListener('click',e=>{
+ const t=e.target;
+ if(t.dataset.add){sources.push(newSrc(t.dataset.add));render()}
+ if(t.dataset.del!=null){sources.splice(+t.dataset.del,1);render()}
+});
+document.addEventListener('change',e=>{
+ const t=e.target;if(t.dataset.i==null)return;const s=sources[+t.dataset.i],k=t.dataset.k;
+ if(k==='life'){s.endYear=t.checked?null:(+$('pe').value);}
+ else if(['label','type','owner','frequency','amountAsOf'].includes(k))s[k]=t.value;
+ else if(k==='endYear')s.endYear=t.value===''?null:num(t.value);
+ else s[k]=num(t.value);
+ render()});
+['ps','pe','n1','n2','b1','b2'].forEach(id=>$(id).addEventListener('input',()=>table()));
+$('ex').onclick=()=>{const y=+$('ps').value;sources=[
+ {label:'Social Security – Person 1',type:'ss',owner:'p1',amount:3900,frequency:'month',startYear:y+1,startMonth:3,endYear:null,cola:2.5,taxablePercent:85,amountAsOf:'today'},
+ {label:'Social Security – Person 2',type:'ss',owner:'p2',amount:4585,frequency:'month',startYear:y+2,startMonth:8,endYear:null,cola:2.5,taxablePercent:85,amountAsOf:'today'},
+ {label:'Pension',type:'pension',owner:'p1',amount:2000,frequency:'month',startYear:y,startMonth:1,endYear:y+14,cola:0,taxablePercent:100,amountAsOf:'start'}];render()};
+$('dj').onclick=()=>dl('income-streams.json',JSON.stringify(model(),null,2),'application/json');
+$('dc').onclick=()=>dl('income-schedule.csv',csv(),'text/csv');
+$('lj').onclick=()=>$('fi').click();
+$('fi').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{load(JSON.parse(r.result));$('msg').textContent='Loaded '+f.name}catch(x){$('msg').textContent='Could not load: '+x.message}};r.readAsText(f);e.target.value=''};
+window.__t={model,load,csv,get sources(){return sources}};
+render();
+</script></body></html>

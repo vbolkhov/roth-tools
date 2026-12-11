@@ -1,0 +1,1316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Roth Conversion Forecaster</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f9f9f7; color: #1a1a1a; font-size: 14px; }
+  .app { max-width: 100%; margin: 0 auto; padding: 1.5rem 2rem; }
+  .header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem; }
+  .header h1 { font-size: 18px; font-weight: 600; }
+  /* sync-btn rules removed — Monarch sync not available outside Claude.ai due to OAuth */
+
+  .balance-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 1.5rem; }
+  .metric { background: white; border: 1px solid #e8e8e5; border-radius: 12px; padding: 1rem 1.25rem; }
+  .metric-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+  .metric-value { font-size: 22px; font-weight: 600; }
+  .metric-value.trad { color: #854F0B; }
+  .metric-value.roth { color: #0F6E56; }
+
+  .section-title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #999; margin-bottom: 0.75rem; }
+  .card { background: white; border: 1px solid #e8e8e5; border-radius: 12px; padding: 1.25rem; margin-bottom: 1.25rem; }
+
+  .input-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .input-row:last-child { margin-bottom: 0; }
+  .input-label { font-size: 13px; color: #444; flex: 1.2; }
+  .input-val { font-size: 13px; font-weight: 600; color: #1a1a1a; min-width: 90px; text-align: right; }
+  input[type=range] { flex: 1; accent-color: #3B5BDB; }
+  select { font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid #ddd; background: white; color: #1a1a1a; }
+
+  .summary-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 1rem; }
+  .s-metric { background: white; border: 1px solid #e8e8e5; border-radius: 10px; padding: 0.875rem 1rem; }
+  .s-label { font-size: 11px; color: #888; margin-bottom: 3px; }
+  .s-value { font-size: 17px; font-weight: 600; }
+  .s-value.amber { color: #854F0B; }
+  .s-value.green { color: #0F6E56; }
+  .s-value.red { color: #993C1D; }
+
+  .warn { font-size: 12px; color: #854F0B; background: #FEF3C7; border: 1px solid #F6D860; border-radius: 8px; padding: 8px 12px; margin-bottom: 1rem; }
+
+  .tab-row { display: flex; gap: 4px; margin-bottom: 1rem; }
+  .tab { font-size: 12px; padding: 5px 14px; border-radius: 8px; border: 1px solid #ddd; background: white; color: #666; cursor: pointer; font-weight: 500; }
+  .tab.active { background: #1a1a1a; color: white; border-color: #1a1a1a; }
+
+  .chart-wrap { height: 230px; position: relative; }
+  canvas { width: 100% !important; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: #999; font-weight: 600; padding: 0 6px 6px; text-align: right; white-space: normal; line-height: 1.2; vertical-align: bottom; letter-spacing: 0.03em; }
+  td { white-space: nowrap; }
+  th:first-child { text-align: left; }
+  td { padding: 7px 8px; border-top: 1px solid #f0f0ec; text-align: right; }
+  td:first-child { text-align: left; color: #666; }
+  /* Freeze first two columns (Year, Age) during horizontal scroll */
+  #panel-table table th:nth-child(1), #panel-table table td:nth-child(1) {
+    position: sticky; left: 0; z-index: 2; background: #fff;
+    min-width: 48px; text-align: left;
+  }
+  #panel-table table th:nth-child(2), #panel-table table td:nth-child(2) {
+    position: sticky; left: 48px; z-index: 2; background: #fff;
+    min-width: 40px; text-align: left;
+    box-shadow: inset -1px 0 0 #e8e8e5;
+  }
+  /* Header cells need higher z-index so they stay above body sticky cells */
+  #panel-table table thead th:nth-child(1),
+  #panel-table table thead th:nth-child(2) { z-index: 3; }
+  .pill { display: inline-block; font-size: 10px; padding: 2px 8px; border-radius: 99px; font-weight: 600; }
+  .pill-green { background: #D1FAE5; color: #065F46; }
+  .pill-amber { background: #FEF3C7; color: #92400E; }
+
+  .ask-btn { width: 100%; margin-top: 1rem; padding: 10px; font-size: 13px; cursor: pointer; border-radius: 10px; border: 1px solid #ddd; background: white; color: #555; font-weight: 500; }
+  .ask-btn:hover { background: #f4f4f2; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <h1>Roth Conversion Forecaster <span style="font-size:13px; font-weight:400; color:#999;">(New Jersey · starting numbers are placeholders — enter your own)</span></h1>
+  </div>
+
+  <p class="section-title">IRA Balances <span style="font-weight:400; color:#aaa; text-transform:none; letter-spacing:normal;">— update manually after checking Monarch</span></p>
+  <div class="balance-grid" style="margin-bottom:1.25rem;">
+    <div class="metric">
+      <div class="metric-label">Traditional IRA total</div>
+      <input type="text" id="trad-input" value="$1,000,000" inputmode="decimal"
+        style="font-size:22px; font-weight:600; color:#854F0B; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="onBalanceInput('trad', this)" onblur="formatBalanceInput(this)">
+    </div>
+    <div class="metric">
+      <div class="metric-label">Roth IRA total</div>
+      <input type="text" id="roth-input" value="$300,000" inputmode="decimal"
+        style="font-size:22px; font-weight:600; color:#0F6E56; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="onBalanceInput('roth', this)" onblur="formatBalanceInput(this)">
+    </div>
+  </div>
+
+  <p class="section-title">Outside Cash &amp; Brokerage <span style="font-weight:400; color:#aaa; text-transform:none; letter-spacing:normal;">— funds available to pay conversion taxes &amp; living costs</span></p>
+  <div class="balance-grid" style="margin-bottom:1.25rem; grid-template-columns: 1fr 1fr 1fr 1fr 1fr;">
+    <div class="metric">
+      <div class="metric-label">Starting outside cash</div>
+      <input type="text" id="cash-input" value="$150,000" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="onBalanceInput('cash', this)" onblur="formatBalanceInput(this)">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">HYSA + checking + liquid brokerage</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Cash growth rate</div>
+      <input type="text" id="cash-growth-input" value="4" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">% per year, e.g. HYSA/MMF yield</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Annual living expenses</div>
+      <input type="text" id="living-expenses-input" value="100000" inputmode="numeric"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">2026 amount, excl. taxes; grows at the rate to the right</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Living expenses growth</div>
+      <input type="text" id="living-growth-input" value="2.8" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">% per year (default = inflation, 2.8%)</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Annual cash inflow</div>
+      <input type="text" id="cash-inflow-input" value="0" inputmode="numeric"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">e.g. savings, surplus from income</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">% of Fed conv. tax withheld from IRA</div>
+      <input type="range" min="0" max="100" step="5" value="0" id="tax-withhold-pct-input"
+        style="width:100%;" oninput="update()">
+      <div style="font-size:13px; font-weight:600; color:#1a1a1a;" id="tax-withhold-pct-val">0%</div>
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">Rest of Fed tax + all NJ tax + NIIT still paid from cash</div>
+    </div>
+  </div>
+
+  <p class="section-title">Property Tax (NJ) <span style="font-weight:400; color:#aaa; text-transform:none; letter-spacing:normal;">— drives the property tax rebate based on each year's NJ income</span></p>
+  <div class="balance-grid" style="margin-bottom:1.25rem; grid-template-columns: 1fr 1fr 1fr 1fr;">
+    <div class="metric">
+      <div class="metric-label">Annual property tax (2026)</div>
+      <input type="text" id="property-tax-input" value="13000" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">Starting amount; grows each year at the rate shown</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Property tax growth</div>
+      <input type="text" id="property-tax-growth-input" value="2.8" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">% per year (default = inflation, 2.8%)</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Property tax paid from</div>
+      <select id="property-tax-included-select" onchange="update()" style="font-size:13px; width:100%; padding:6px 4px; border:1px solid #ddd; border-radius:6px; background:white;">
+        <option value="included" selected>Already inside living expenses</option>
+        <option value="extra">On top of living expenses</option>
+      </select>
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">Rebate is always added to cash as an inflow</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Rebate rule (income under $200K)</div>
+      <select id="property-rebate-rule-select" onchange="update()" style="font-size:13px; width:100%; padding:6px 4px; border:1px solid #ddd; border-radius:6px; background:white;">
+        <option value="user">1/2 of property tax, up to $6,500</option>
+        <option value="official" selected>NJ tiers: $6,500 / $5,000 (to $150K) / $4,000 (to $200K)</option>
+      </select>
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">$200K test counts Social Security; $250K ANCHOR test does not</div>
+    </div>
+  </div>
+
+  <p class="section-title">HSA <span style="font-weight:400; color:#aaa; text-transform:none; letter-spacing:normal;">— covers medical expenses tax-free; using it removes the NJ medical deduction for that amount</span></p>
+  <div class="balance-grid" style="margin-bottom:1.25rem; grid-template-columns: 1fr 1fr 1fr;">
+    <div class="metric">
+      <div class="metric-label">Starting HSA balance</div>
+      <input type="text" id="hsa-input" value="$0" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="onBalanceInput('hsa', this)" onblur="formatBalanceInput(this)">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">Withdrawals for qualified medical expenses are tax-free</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">HSA growth rate</div>
+      <input type="text" id="hsa-growth-input" value="6" inputmode="decimal"
+        style="font-size:18px; font-weight:600; color:#1a1a1a; border:none; background:transparent; width:100%; padding:0; font-family:inherit;"
+        oninput="update()">
+      <div style="font-size:10px; color:#aaa; margin-top:2px;">% per year</div>
+    </div>
+    <div class="metric">
+      <div class="metric-label">Use HSA for medical expenses?</div>
+      <select id="hsa-use-toggle" onchange="update()" style="font-size:13px; width:100%; padding:6px 4px; border:1px solid #ddd; border-radius:6px; background:white;">
+        <option value="yes">Yes — pay medical expenses from HSA until depleted</option>
+        <option value="no" selected>No — pay from cash, keep HSA growing untouched</option>
+      </select>
+    </div>
+  </div>
+
+  <p class="section-title">Assumptions</p>
+  <div class="card" style="margin-bottom:1.25rem;">
+    <div class="input-row">
+      <span class="input-label">Conversion strategy</span>
+      <span style="flex:1"></span>
+      <select id="conv-strategy" onchange="update()">
+        <option value="bracket22">Fill 22% bracket (MAGI cap still applies)</option>
+        <option value="bracket24">Fill 24% bracket (MAGI cap still applies)</option>
+        <option value="irmaa_only" selected>Max conversion under each year's MAGI cap</option>
+        <option value="bracket22_irmaa">22% bracket AND under MAGI cap</option>
+        <option value="bracket24_irmaa">24% bracket AND under MAGI cap</option>
+        <option value="bracket22_nocap">Fill 22% bracket — IGNORE MAGI cap</option>
+        <option value="bracket24_nocap">Fill 24% bracket — IGNORE MAGI cap</option>
+        <option value="fixed">Fixed amount</option>
+      </select>
+    </div>
+    <div class="input-row" id="fixed-conv-row" style="display:none">
+      <span class="input-label">Fixed annual conversion</span>
+      <input type="range" min="20000" max="300000" step="5000" value="100000" id="conv-slider" oninput="update()">
+      <span class="input-val" id="conv-val">$100,000</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Traditional IRA growth rate</span>
+      <input type="range" min="3" max="10" step="0.5" value="5" id="trad-growth-input" oninput="update()">
+      <span class="input-val" id="trad-growth-val">6.5%</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Roth IRA growth rate</span>
+      <input type="range" min="3" max="10" step="0.5" value="7" id="roth-growth-input" oninput="update()">
+      <span class="input-val" id="roth-growth-val">6.5%</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Realized capital gains &amp; dividends/interest</span>
+      <span style="flex:1; font-size:11px; color:#aaa; text-align:right;">Edit per-year in the table below ↓</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Default capital gains (new years)</span>
+      <input type="range" min="0" max="100000" step="1000" value="10000" id="capgains-default" oninput="update()">
+      <span class="input-val" id="capgains-default-val">$10,000</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Default dividends/interest (new years)</span>
+      <input type="range" min="0" max="100000" step="1000" value="15000" id="divint-default" oninput="update()">
+      <span class="input-val" id="divint-default-val">$15,000</span>
+    </div>
+    <div class="input-row">
+      <button type="button" class="ask-btn" style="margin-top:4px;" onclick="resetYearlyOverrides()">↺ Reset all years to flat $250K cap (clears graduated strategy)</button>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Apply growth rate to gains/dividends?</span>
+      <span style="flex:1"></span>
+      <select id="invest-income-grows" onchange="update()">
+        <option value="flat" selected>No — hold flat across years</option>
+        <option value="grows">Yes — grow with portfolio growth rate</option>
+      </select>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Filing status</span>
+      <span style="flex:1"></span>
+      <select id="filing-select" onchange="update()">
+        <option value="mfj" selected>Married filing jointly</option>
+        <option value="single">Single</option>
+      </select>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Seniors age 65+ (OBBBA)</span>
+      <span style="flex:1"></span>
+      <select id="num-seniors-select" onchange="update()">
+        <option value="0">0</option>
+        <option value="1">1</option>
+        <option value="2" selected>2</option>
+      </select>
+    </div>
+    <div class="input-row">
+      <span class="input-label">Projection start year</span>
+      <input type="range" min="2026" max="2035" step="1" value="2026" id="start-year-input" oninput="update()">
+      <span class="input-val" id="start-year-val">2026</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">
+        Your age in 2026
+        <span style="font-size:11px; color:#aaa; font-weight:400; display:block;">Fixed reference point — RMD age (73) is calculated from this regardless of start year</span>
+      </span>
+      <input type="range" min="60" max="80" step="1" value="68" id="age-slider" oninput="update()">
+      <span class="input-val" id="age-val">Age 68</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">
+        MAGI cap (NJ Freeze / ANCHOR / IRMAA tiers)
+        <span style="font-size:11px; color:#aaa; font-weight:400; display:block;">Set per-year via the "MAGI Cap" dropdown in the table below. Default: ANCHOR $250K.</span>
+      </span>
+      <span style="flex:1"></span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">
+        Conversion safety buffer
+        <span style="font-size:11px; color:#aaa; font-weight:400; display:block;">Stops conversions this much short of the MAGI cap, in case cap gains/dividends come in higher than estimated</span>
+      </span>
+      <input type="range" min="0" max="30000" step="1000" value="5000" id="conversion-buffer-input" oninput="update()">
+      <span class="input-val" id="conversion-buffer-val">$5,000</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">
+        IRMAA bracket growth
+        <span style="font-size:11px; color:#aaa; font-weight:400; display:block;">Yearly growth of IRMAA thresholds (2026 official +2.8%; 2027 projected +2.8% to +3.6%). Caps use the bracket 2 years ahead.</span>
+      </span>
+      <input type="range" min="0" max="6" step="0.1" value="3.5" id="irmaa-growth-input" oninput="update()">
+      <span class="input-val" id="irmaa-growth-val">3.5%</span>
+    </div>
+    <div class="input-row">
+      <span class="input-label">
+        Default unreimbursed medical expenses
+        <span style="font-size:11px; color:#aaa; font-weight:400; display:block;">NJ deducts the amount exceeding 2% of NJ gross income. Edit per-year in the table below.</span>
+      </span>
+      <input type="range" min="0" max="60000" step="1000" value="16000" id="medical-expenses-default" oninput="update()">
+      <span class="input-val" id="medical-expenses-default-val">$16,000</span>
+    </div>
+  </div>
+
+  <div style="font-size:12px; color:#555; margin-top:-0.75rem; margin-bottom:1.25rem; padding: 10px 12px; background:white; border:1px solid #e8e8e5; border-radius:10px;">
+    <strong>Income schedule (Social Security, pensions, annuities):</strong>
+    <button onclick="document.getElementById('income-file').click()" style="margin-left:8px; padding:4px 10px; border:1px solid #bbb; border-radius:6px; background:#f4f4f2; cursor:pointer;">Load income file…</button>
+    <button onclick="clearIncome()" style="margin-left:4px; padding:4px 10px; border:1px solid #bbb; border-radius:6px; background:#fff; cursor:pointer;">Clear</button>
+    <input type="file" id="income-file" accept=".json,application/json" hidden onchange="loadIncomeFile(this)">
+    <div id="income-summary" style="margin-top:6px; color:#777;"></div>
+    <div style="margin-top:6px; color:#999;"><em>Build the file with the separate <a href="/planner" target="_blank">Retirement Income Planner</a> (Download JSON). Social Security is taxed at the sources' taxable % (85% by default) federally and is exempt in NJ; pensions/annuities are taxed fully as ordinary income. Cash inflow each year = all income streams + gross RMD only (capital gains and dividends stay invested, though tax on them is paid from cash). NJ uses its own fixed brackets, $4,000 total exemption for two people 65+, a medical-expense deduction above 2% of NJ gross income, and taxes conversions as ordinary income. IRMAA uses MAGI from 2 years earlier and is doubled for two people on Medicare. NIIT applies at a fixed $250K threshold.</em></div>
+  </div>
+
+  <p class="section-title">Year 1 Summary</p>
+  <div class="summary-grid" id="summary-grid"></div>
+  <div id="irmaa-warn"></div>
+
+  <div class="card">
+    <div class="tab-row">
+      <button class="tab active" onclick="setTab('balances', this)">IRA balances</button>
+      <button class="tab" onclick="setTab('tax', this)">Tax cost</button>
+      <button class="tab" onclick="setTab('cash', this)">Cash flow</button>
+      <button class="tab" onclick="setTab('table', this)">Year-by-year</button>
+      <button class="tab" onclick="setTab('scen', this)">Compare scenarios</button>
+    </div>
+    <div id="panel-balances"><div class="chart-wrap"><canvas id="balChart"></canvas></div></div>
+    <div id="panel-tax" style="display:none"><div class="chart-wrap"><canvas id="taxChart"></canvas></div></div>
+    <div id="panel-cash" style="display:none"><div class="chart-wrap"><canvas id="cashChart"></canvas></div></div>
+    <div id="panel-scen" style="display:none;">
+      <p style="font-size:12px;color:#666;margin-bottom:8px;"><b>A</b> = NJ Freeze $200K cap every year (incl. SS) &nbsp;·&nbsp; <b>B</b> = ANCHOR $250K cap for first 2 years, then $200K &nbsp;·&nbsp; <b>C</b> = current plan (your Income Cap choices in the table). All other inputs are shared.</p>
+      <div id="scen-summary" style="font-size:12px;margin-bottom:10px;"></div>
+      <div class="chart-wrap" style="height:260px;"><canvas id="scenChart"></canvas></div>
+      <div style="overflow-x:auto;margin-top:10px;"><table id="scen-table"></table></div>
+    </div>
+    <div id="panel-table" style="display:none; overflow-x:auto;">
+      <table>
+        <thead><tr>
+          <th>Year</th><th>Age</th><th>Cap Gains</th><th>Div/Int</th><th>Medical Exp</th><th>HSA-Paid</th><th>NJ-Deductible Med</th><th>HSA Balance</th><th>Income</th><th>Conversion</th><th>RMD</th><th>MAGI</th><th>NJ Income</th><th title="(NJ income + SS)">Stay NJ Income</th><th title="(NJ Freeze: NJ income + SS · ANCHOR: NJ income · IRMAA: MAGI, 2 yrs ahead)">Income Cap ✎</th><th>Cap OK?</th><th>Fed Conv Tax</th><th>NJ Conv Tax</th><th>RMD Tax (Fed+NJ)</th><th>IRMAA Surcharge</th><th>NIIT</th><th title="(incl. NIIT)">Total Fed Tax</th><th>Total NJ Tax</th><th>Property Tax</th><th>Prop Tax Rebate</th><th title="(Fed+NJ+IRMAA+NIIT−rebate)">Total Tax</th><th>Marg. Rate</th><th>Eff. Rate</th><th>Living Exp</th><th>Cash In</th><th>Cash Out</th><th title="(In − Out)">Net Cash Flow</th><th>Cash Balance</th><th>Trad IRA</th><th>Roth IRA</th><th>Total Assets</th>
+        </tr></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <button class="ask-btn" onclick="askClaude()">✦ Ask Claude about this projection ↗</button>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => '$' + Math.round(n).toLocaleString();
+const fmtK = n => '$' + (Math.round(n/1000)).toLocaleString() + 'K';
+
+let balChart, taxChart, cashChart;
+let STATE = { tradIRA: 1000000, rothIRA: 300000, outsideCash: 150000, hsaBalance: 0 };
+
+// Per-year overrides for capital gains, dividends/interest, medical expenses,
+// and MAGI cap selection, keyed by year. If a year has no entry for a given
+// field, the corresponding default slider value is used instead.
+// Structure: { 2026: { capGains: 10000, divInt: 15000, capType: 'nj250' }, ... }
+//
+// Graduated MAGI cap strategy: starts at ANCHOR $250K for 2026-2027 (cheap
+// conversion room, low tax cost while rates are favorable), then escalates to
+// IRMAA Tier 1 starting 2028 — tested against later escalation (e.g. 2032) and
+// against staying at lower tiers permanently; escalating early wins because
+// RMDs will force MAGI up regardless of what cap is chosen, so converting more
+// now while rates are still favorable beats deferring and taking the RMD hit
+// later with less already converted. See chat history for the comparison run.
+// Edit any year directly in the table's "MAGI Cap" dropdown to override.
+let YEARLY_OVERRIDES = {
+  2026: { capType: 'nj250' },
+  2027: { capType: 'nj250' },
+  2028: { capType: 'irmaa1' },
+  2029: { capType: 'irmaa1' },
+  2030: { capType: 'irmaa1' },
+  2031: { capType: 'irmaa1' },
+  2032: { capType: 'irmaa1' },
+  2033: { capType: 'irmaa1' },
+  2034: { capType: 'irmaa1' },
+  2035: { capType: 'irmaa1' },
+  2036: { capType: 'irmaa1' },
+  2037: { capType: 'irmaa1' },
+  2038: { capType: 'irmaa1' },
+  2039: { capType: 'irmaa1' },
+  2040: { capType: 'irmaa1' },
+};
+
+function resetYearlyOverrides() {
+  YEARLY_OVERRIDES = {};
+  update();
+}
+
+function setYearlyOverride(year, field, value) {
+  // capType is a string key ('nj200', 'irmaa0', etc.); all other fields are numeric
+  const val = field === 'capType'
+    ? String(value)
+    : (typeof value === 'number' ? value : (parseInt(String(value).replace(/[^0-9]/g, '')) || 0));
+  if (!YEARLY_OVERRIDES[year]) YEARLY_OVERRIDES[year] = {};
+  YEARLY_OVERRIDES[year][field] = val;
+  update();
+}
+
+const BRACKETS_MFJ = [
+  // 2026 MFJ brackets (Rev. Proc. 2025-32); inflated by CPI for later years
+  {rate:0.10,top:24800},{rate:0.12,top:100800},{rate:0.22,top:211400},
+  {rate:0.24,top:403550},{rate:0.32,top:512450},{rate:0.35,top:768700},{rate:0.37,top:Infinity}
+];
+const BRACKETS_SINGLE = [
+  {rate:0.10,top:11925},{rate:0.12,top:48475},{rate:0.22,top:103350},
+  {rate:0.24,top:197300},{rate:0.32,top:250525},{rate:0.35,top:375800},{rate:0.37,top:Infinity}
+];
+const STD_DED = {mfj:35500,single:17750}; // OBBBA 2026 standard deduction
+// OBBBA senior deduction (2025-2028): $6,000/person, phases out 6%/$ over $150K MAGI (MFJ)
+const OBBBA_PER_PERSON = 6000;
+const OBBBA_PHASEOUT_MFJ = 150000;
+const OBBBA_PHASEOUT_RATE = 0.06;
+const OBBBA_LAST_YEAR = 2028; // deduction applies to tax years 2025-2028 only
+function obbbaDed(magi, numSeniors, year) {
+  if (year > OBBBA_LAST_YEAR) return 0;
+  const perPerson = Math.max(0, OBBBA_PER_PERSON - OBBBA_PHASEOUT_RATE * Math.max(0, magi - OBBBA_PHASEOUT_MFJ));
+  return perPerson * (numSeniors || 0);
+}
+const RMD_TABLE = {73:26.5,74:25.5,75:24.6,76:23.7,77:22.9,78:22.0,79:21.1,80:20.2,81:19.4,82:18.5,83:17.7,84:16.8,85:16.0,86:15.2,87:14.4,88:13.7,89:12.9,90:12.2,91:11.5,92:10.8,93:10.1,94:9.5,95:8.9,96:8.4};
+
+// ===== NEW JERSEY STATE TAX =====
+// NJ brackets are statutory and NOT inflation-indexed — they stay fixed across the full projection.
+// NJ has no standard deduction, only a personal exemption ($1,000/person, $2,000 for MFJ).
+// NJ fully exempts Social Security from state tax, regardless of income level.
+// NJ taxes capital gains as ordinary income (no preferential rate like federal).
+// NJ taxes IRA/Roth conversion distributions as ordinary income (per user confirmation —
+// not excluded as basis recovery in this model).
+const NJ_BRACKETS_MFJ = [
+  {rate:0.014, top:20000}, {rate:0.0175, top:50000}, {rate:0.0245, top:70000},
+  {rate:0.035, top:80000}, {rate:0.05525, top:150000}, {rate:0.0637, top:500000},
+  {rate:0.0897, top:1000000}, {rate:0.1075, top:Infinity}
+];
+const NJ_BRACKETS_SINGLE = [
+  {rate:0.014, top:20000}, {rate:0.0175, top:35000}, {rate:0.035, top:40000},
+  {rate:0.05525, top:75000}, {rate:0.0637, top:500000}, {rate:0.0897, top:1000000},
+  {rate:0.1075, top:Infinity}
+];
+const NJ_PERSONAL_EXEMPTION = {mfj:2000, single:1000};
+
+// ===== NET INVESTMENT INCOME TAX (NIIT) =====
+// 3.8% federal tax on the LESSER of: (a) net investment income, or (b) the
+// amount MAGI exceeds the threshold. Threshold is $250,000 MFJ / $200,000
+// single — fixed by statute since 2013, NOT inflation-indexed.
+// Roth conversions and IRA/RMD distributions are NOT investment income and
+// are NOT directly subject to NIIT — but they DO count toward MAGI for
+// determining whether the threshold is crossed, which can trigger NIIT on
+// otherwise-untaxed capital gains/dividends that would fall under the
+// threshold on their own.
+const NIIT_RATE = 0.038;
+const NIIT_THRESHOLD = {mfj: 250000, single: 200000};
+
+function calcNIIT(magi, netInvestmentIncome, filing) {
+  const threshold = NIIT_THRESHOLD[filing];
+  const excessMAGI = Math.max(0, magi - threshold);
+  return NIIT_RATE * Math.min(netInvestmentIncome, excessMAGI);
+}
+// NJ allows an additional $1,000 exemption per spouse age 65+ on the last day
+// of the tax year. Both spouses are assumed 65+, so this adds $2,000 total
+// for MFJ filing — on top of the base $2,000 personal exemption above.
+const NJ_SENIOR_EXEMPTION_PER_PERSON = 1000;
+const NJ_SENIORS_65_PLUS = {mfj: 2, single: 1}; // both spouses 65+ for MFJ
+
+function njTax(taxable, filing) {
+  const brackets = filing === 'mfj' ? NJ_BRACKETS_MFJ : NJ_BRACKETS_SINGLE;
+  let tax = 0, prev = 0;
+  for (const b of brackets) {
+    if (taxable <= prev) break;
+    tax += (Math.min(taxable, b.top) - prev) * b.rate;
+    prev = b.top;
+  }
+  return tax;
+}
+
+// IRMAA 2026 ACTUAL thresholds (MFJ), confirmed via CMS. Top tier ($750K) is frozen,
+// not indexed for inflation until at least 2028 per current law.
+const IRMAA_BASE_2026 = { standard: 218000, tier1: 274000, tier2: 342000, tier3: 410000, tier4: 750000 };
+const CPI = 0.028; // general inflation: tax brackets / standard deduction
+// IRMAA bracket (threshold) growth, separate from CPI. Medicare applies the bracket of
+// year Y+2 to MAGI earned in year Y (2-year lookback), so MAGI caps use the bracket
+// IRMAA_LOOKBACK years ahead, projected at the 'IRMAA bracket growth' slider rate per year from the 2026 base.
+function irmaaBracketGrowth() {
+  const el = document.getElementById('irmaa-growth-input');
+  const v = el ? parseFloat(el.value) : NaN;
+  return (isNaN(v) ? 3.5 : v) / 100;
+}
+const IRMAA_LOOKBACK = 2;
+// Medicare Part B/D premiums (and their IRMAA surcharges) have historically
+// grown faster than general CPI — averaging roughly 6%/year over the past
+// decade, driven by rising healthcare costs. This is applied to the surcharge
+// DOLLAR AMOUNTS below, separate from CPI which only inflates the MAGI
+// thresholds that determine which tier you fall into.
+const MEDICARE_PREMIUM_INFLATION = 0.06;
+
+function inflatedIRMAA(baseTier, year, frozen) {
+  if (frozen) return baseTier; // top tier frozen until 2028+
+  const yearsOut = year - 2026;
+  return Math.round(baseTier * Math.pow(1 + irmaaBracketGrowth(), yearsOut) / 1000) * 1000;
+}
+
+// Returns inflated IRMAA limit for the selected tier in a given year
+function irmaaLimitForYear(tierBase, magiYear) {
+  if (tierBase >= 999999) return 999999;
+  const year = magiYear + IRMAA_LOOKBACK; // bracket in force when this MAGI is assessed
+  const { standard, tier1, tier2, tier3, tier4 } = IRMAA_BASE_2026;
+  if (Math.abs(tierBase - standard) < 1000) return inflatedIRMAA(standard, year, false);
+  if (Math.abs(tierBase - tier1) < 1000) return inflatedIRMAA(tier1, year, false);
+  if (Math.abs(tierBase - tier2) < 1000) return inflatedIRMAA(tier2, year, false);
+  if (Math.abs(tierBase - tier3) < 1000) return inflatedIRMAA(tier3, year, false);
+  if (Math.abs(tierBase - tier4) < 1000) return inflatedIRMAA(tier4, year, true); // frozen tier
+  return tierBase; // fallback
+}
+
+// ===== IRMAA SURCHARGE (actual dollar cost, not just a pass/fail flag) =====
+// 2026 actual MFJ surcharge tiers (CMS-confirmed). Each tier = { magiFloor, partB, partD }
+// partB and partD are MONTHLY surcharge amounts, PER PERSON.
+// IMPORTANT: IRMAA uses a real 2-year lookback — your year Y premium is based on
+// your year Y-2 MAGI. This model applies that lag explicitly (see project()).
+const IRMAA_SURCHARGE_TIERS_MFJ = [
+  { magiFloor: 0,      partB: 0,      partD: 0 },     // standard, under $218K
+  { magiFloor: 218000, partB: 81.20,  partD: 14.50 }, // tier 1: $218K-$274K
+  { magiFloor: 274000, partB: 202.90, partD: 37.50 }, // tier 2: $274K-$342K
+  { magiFloor: 342000, partB: 324.60, partD: 60.40 }, // tier 3: $342K-$410K
+  { magiFloor: 410000, partB: 446.30, partD: 83.30 }, // tier 4: $410K-$750K
+  { magiFloor: 750000, partB: 487.00, partD: 91.00 }, // tier 5: $750K+ (frozen floor)
+];
+const MEDICARE_ENROLLED_COUNT = 2; // both spouses on Medicare — surcharge applies per person
+
+// Given a MAGI (already inflated/nominal for its year) and the PAYMENT year
+// (the year the premium is actually billed — 2 years after the MAGI that
+// triggered it), find which tier the MAGI falls into and return the ANNUAL
+// household surcharge (monthly Part B + Part D, x12, x number of enrolled
+// people), with the dollar amounts inflated at the Medicare premium rate
+// (not CPI) to the payment year — since premium schedules themselves rise
+// each year regardless of which year's MAGI is being evaluated.
+function irmaaSurchargeForMAGI(magi, paymentYear) {
+  // Inflate each tier's MAGI floor at the IRMAA bracket growth rate (same as irmaaLimitForYear), based
+  // on the payment year — floors for a given billing year are set relative to
+  // that year's IRMAA brackets, not the lookback year's brackets.
+  const floors = IRMAA_SURCHARGE_TIERS_MFJ.map((t, i) => {
+    if (t.magiFloor === 0) return 0;
+    const frozen = i === IRMAA_SURCHARGE_TIERS_MFJ.length - 1;
+    return inflatedIRMAA(t.magiFloor, paymentYear, frozen);
+  });
+  let tierIdx = 0;
+  for (let i = floors.length - 1; i >= 0; i--) {
+    if (magi >= floors[i]) { tierIdx = i; break; }
+  }
+  const tier = IRMAA_SURCHARGE_TIERS_MFJ[tierIdx];
+  // Inflate the dollar surcharge amounts themselves at the Medicare premium
+  // rate (~6%/yr historically), compounded from the 2026 base to the payment year.
+  const premiumFactor = Math.pow(1 + MEDICARE_PREMIUM_INFLATION, paymentYear - 2026);
+  const monthlyPerPerson = (tier.partB + tier.partD) * premiumFactor;
+  return monthlyPerPerson * 12 * MEDICARE_ENROLLED_COUNT;
+}
+
+// Inflate tax brackets for a given year (2.5%/yr from 2026 base)
+function inflatedBrackets(filing, year) {
+  const base = filing === 'mfj' ? BRACKETS_MFJ : BRACKETS_SINGLE;
+  const factor = Math.pow(1 + CPI, year - 2026);
+  return base.map(b => ({ rate: b.rate, top: b.top === Infinity ? Infinity : Math.round(b.top * factor) }));
+}
+
+function inflatedStdDed(filing, year) {
+  return Math.round(STD_DED[filing] * Math.pow(1 + CPI, year - 2026));
+}
+
+function fedTax(taxable, brackets) {
+  let tax = 0, prev = 0;
+  for (const b of brackets) {
+    if (taxable <= prev) break;
+    tax += (Math.min(taxable, b.top) - prev) * b.rate;
+    prev = b.top;
+  }
+  return tax;
+}
+
+function margRate(taxable, brackets) {
+  for (const b of brackets) { if (taxable <= b.top) return b.rate; }
+  return 0.37;
+}
+
+function rmd(bal, age) {
+  if (age < 73) return 0;
+  const factor = RMD_TABLE[Math.min(age, 96)] || 8.4;
+  return bal / factor;
+}
+
+// ===== INCOME STREAMS (loaded from an income-streams/v1 file) =====
+// Each source: {label,type,taxablePercent}; schedule rows: {year, bySource:{label:amount}}.
+let INCOME = null;
+function incomeFor(year) {
+  let gross = 0, rawSS = 0, taxableSS = 0, otherTaxable = 0;
+  if (!INCOME) return { gross, rawSS, taxableSS, otherTaxable };
+  const row = INCOME.byYear[year];
+  if (!row) return { gross, rawSS, taxableSS, otherTaxable };
+  INCOME.sources.forEach(src => {
+    const v = row[src.key] || 0;
+    gross += v;
+    const t = v * (src.taxablePercent == null ? 100 : src.taxablePercent) / 100;
+    if (src.type === 'ss') { rawSS += v; taxableSS += t; } else { otherTaxable += t; }
+  });
+  return { gross, rawSS, taxableSS, otherTaxable };
+}
+function ssIncome(year, otherInvestmentIncome) {
+  const r = incomeFor(year);
+  return { gross: r.gross, taxableSS: Math.round(r.taxableSS), rawSS: r.rawSS,
+           total: r.otherTaxable + Math.round(r.taxableSS) + otherInvestmentIncome };
+}
+function summarizeIncome() {
+  const el = $('income-summary'); if (!el) return;
+  if (!INCOME) { el.textContent = 'No income file loaded — Social Security, pension and annuity income are $0.'; return; }
+  const ys = Object.keys(INCOME.byYear).map(Number).sort((a, b) => a - b);
+  const pick = [ys[0], ys[Math.min(ys.length - 1, 3)], ys[Math.min(ys.length - 1, 8)]].filter((v, i, a) => v && a.indexOf(v) === i);
+  el.textContent = 'Loaded ' + INCOME.sources.length + ' sources (' + INCOME.sources.map(x => x.label).join(', ') + '). Total income: ' +
+    pick.map(y => y + ' $' + Math.round(incomeFor(y).gross).toLocaleString('en-US')).join(' · ');
+}
+function incomeSummaryText() {
+  if (!INCOME) return 'No Social Security / pension / annuity income entered.';
+  const ys = Object.keys(INCOME.byYear).map(Number).sort((a, b) => a - b);
+  const pick = [ys[0], ys[Math.min(ys.length - 1, 3)], ys[Math.min(ys.length - 1, 8)]].filter((v, i, a) => v && a.indexOf(v) === i);
+  return 'Income streams: ' + INCOME.sources.map(x => x.label).join(', ') + '. Gross total: ' + pick.map(y => y + ' ~$' + Math.round(incomeFor(y).gross).toLocaleString('en-US')).join(', ') + '.';
+}
+function loadIncomeFile(inp) {
+  const f = inp.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const o = JSON.parse(rd.result);
+      if (!o || o.schema !== 'income-streams/v1' || !Array.isArray(o.sources) || !Array.isArray(o.schedule)) throw new Error('Not an income-streams/v1 file');
+      const seen = {};
+      const sources = o.sources.map((s, i) => {
+        const base = s.label || 'Source'; seen[base] = (seen[base] || 0) + 1;
+        return { key: seen[base] > 1 ? base + ' (' + seen[base] + ')' : base, label: base, type: s.type, taxablePercent: s.taxablePercent };
+      });
+      const byYear = {}; o.schedule.forEach(r => { byYear[r.year] = r.bySource || {}; });
+      INCOME = { sources, byYear };
+      update();
+    } catch (e) { alert('Could not load income file: ' + e.message); }
+  };
+  rd.readAsText(f); inp.value = '';
+}
+function clearIncome() { INCOME = null; update(); }
+
+function calcOptimalConv(baseOrdinary, rmdAmt, brackets, stdDed, irmaaLimit, njCap, strategy, tradAvail, buffer, njIncomeCap, njBaseIncomeForCap) {
+  // Total income already locked in before any voluntary conversion
+  const lockedIncome = baseOrdinary + rmdAmt;
+  let convByBracket = Infinity;
+  let convByIRMAA = Infinity;
+
+  if (strategy === 'bracket22' || strategy === 'bracket22_irmaa' || strategy === 'bracket22_nocap') {
+    const bracketTop = brackets.find(b => b.rate === 0.22)?.top || 201050;
+    const lockedTaxable = Math.max(0, lockedIncome - stdDed);
+    convByBracket = Math.max(0, bracketTop - lockedTaxable - buffer);
+  } else if (strategy === 'bracket24' || strategy === 'bracket24_irmaa' || strategy === 'bracket24_nocap') {
+    const bracketTop = brackets.find(b => b.rate === 0.24)?.top || 383900;
+    const lockedTaxable = Math.max(0, lockedIncome - stdDed);
+    convByBracket = Math.max(0, bracketTop - lockedTaxable - buffer);
+  }
+
+  if (strategy === 'irmaa_only' || strategy === 'bracket22_irmaa' || strategy === 'bracket24_irmaa') {
+    convByIRMAA = Math.max(0, irmaaLimit - lockedIncome - buffer - 1);
+  }
+
+  // NJ MAGI cap: always enforced regardless of strategy (hard ceiling).
+  // A safety buffer is subtracted here too, so the conversion stops short of
+  // the cap by that margin — useful if cap gains/dividends (which count toward
+  // MAGI) might come in higher than estimated when you actually file.
+  // <!-- NJ_CAP_LOGIC: To update threshold, change the njCap value passed from project() -->
+  // The *_nocap strategies deliberately ignore the MAGI cap (NJ/ANCHOR/IRMAA) so you can
+  // see what filling the bracket would cost; the Cap OK? column will flag the years over.
+  const ignoreCap = strategy === 'bracket22_nocap' || strategy === 'bracket24_nocap';
+  // NJ Freeze / ANCHOR caps are measured on NJ income (Social Security excluded), not MAGI:
+  // room = cap - (NJ base income + RMD/gap withdrawals) - buffer.
+  const convByNJ = ignoreCap ? Infinity
+    : (njIncomeCap !== undefined
+        ? Math.max(0, njIncomeCap - (njBaseIncomeForCap + rmdAmt) - buffer - 1)
+        : Math.max(0, njCap - lockedIncome - buffer - 1));
+
+  return Math.max(0, Math.min(convByBracket, convByIRMAA, convByNJ, tradAvail));
+}
+
+// ===== NJ PROPERTY TAX RELIEF (Stay NJ + ANCHOR) =====
+// Two different income measures are used (per NJ Division of Taxation):
+//  * Stay NJ income (the $200K test) = NJ income + GROSS Social Security (+ Roth rollovers, which
+//    are already in NJ income here). NJ doesn't tax SS, but the Stay NJ / Senior Freeze income test counts it.
+//  * ANCHOR income (the $250K test) = NJ gross income (NJ-1040 line 29), which EXCLUDES Social Security.
+// Rule 'user'  : Stay NJ income < $200K -> 1/2 of property tax up to $6,500;
+//                otherwise ANCHOR $1,000 if NJ income <= $250K; otherwise $0.
+// Rule 'official': same, but the Stay NJ maximum steps down with income
+//                ($6,500 up to $100K, $5,000 to $150K, $4,000 to $200K) per the Stay NJ page.
+// Thresholds are fixed (not inflation-indexed), like the other NJ thresholds.
+const PROP_REBATE_STAY_LIMIT = 200000;
+const PROP_REBATE_ANCHOR_LIMIT = 250000;
+const PROP_REBATE_MAX_LOW = 6500;
+const PROP_REBATE_ANCHOR_AMOUNT = 1000;
+function propertyTaxRebate(njIncome, stayIncome, propertyTax, rule, year) {
+  // Stay NJ: 2026 is a phase-in year (2 quarters at 1/4 + 2 quarters at 1/8 of the benefit = 75%).
+  let stay = 0;
+  if (stayIncome < PROP_REBATE_STAY_LIMIT) {
+    let maxBenefit = PROP_REBATE_MAX_LOW;
+    if (rule === 'official') {
+      maxBenefit = stayIncome <= 100000 ? 6500 : (stayIncome <= 150000 ? 5000 : 4000);
+    }
+    stay = Math.min(propertyTax * 0.5, maxBenefit);
+    if (year === 2026) stay *= 0.75;
+  }
+  // ANCHOR $1,000 (NJ income <= $250K): in 2026 it tops up only while total is still under $6,500;
+  // after 2026 it applies only when Stay NJ pays nothing.
+  if (njIncome <= PROP_REBATE_ANCHOR_LIMIT) {
+    if (year === 2026) { if (stay < PROP_REBATE_MAX_LOW) stay += PROP_REBATE_ANCHOR_AMOUNT; }
+    else if (stay === 0) stay = PROP_REBATE_ANCHOR_AMOUNT;
+  }
+  return stay;
+}
+
+function project() {
+  const filing = $('filing-select').value;
+  const numSeniors = parseInt($('num-seniors-select').value) || 0;
+  const startYear = parseInt($('start-year-input').value);
+  const startAge = parseInt($('age-slider').value);
+  // MAGI caps are now per-year via the capType dropdown in the table (YEARLY_OVERRIDES);
+  // default for un-overridden years is NJ Freeze $200K, resolved inside the loop below.
+  const strategy = $('conv-strategy').value;
+  const fixedConv = strategy === 'fixed' ? parseInt($('conv-slider').value) : null;
+  const capGainsDefault = parseInt($('capgains-default').value);
+  const divIntDefault = parseInt($('divint-default').value);
+  const investGrows = $('invest-income-grows').value === 'grows';
+  const medicalDefault = parseInt($('medical-expenses-default').value) || 0;
+  const conversionBuffer = parseInt($('conversion-buffer-input').value) || 0;
+  const hsaGrowth = parseFloat($('hsa-growth-input').value) / 100 || 0;
+  const useHSAForMedical = $('hsa-use-toggle').value === 'yes';
+  let hsaBalance = STATE.hsaBalance;
+
+  let trad = STATE.tradIRA, roth = STATE.rothIRA;
+  const tradGrowth = parseFloat($('trad-growth-input').value) / 100;
+  const rothGrowth = parseFloat($('roth-growth-input').value) / 100;
+  const cashGrowth = parseFloat($('cash-growth-input').value) / 100 || 0;
+  const cashInflow = parseInt($('cash-inflow-input').value) || 0;
+  const livingExpensesBase = parseInt($('living-expenses-input').value) || 0;
+  const livingGrowth = (parseFloat($('living-growth-input').value) || 0) / 100;
+  const propertyTaxStart = parseMoney($('property-tax-input').value);
+  const propertyTaxGrowth = (parseFloat($('property-tax-growth-input').value) || 0) / 100;
+  const propertyTaxExtra = $('property-tax-included-select').value === 'extra';
+  const rebateRule = $('property-rebate-rule-select').value;
+  const taxWithholdPct = (parseInt($('tax-withhold-pct-input').value) || 0) / 100;
+  const rows = [];
+
+  for (let i = 0; i < 29; i++) {
+    const year = startYear + i;
+    // Age is anchored to the fixed "age in 2026" reference point, NOT to the
+    // shiftable projection start year — your actual birthdate doesn't move
+    // just because you changed which year the tool starts displaying from.
+    // This keeps RMD age (73) landing in the correct real calendar year
+    // regardless of the start-year setting.
+    const age = startAge + (year - 2026);
+    trad *= (1 + tradGrowth);
+    roth *= (1 + rothGrowth);
+
+    // Resolve this year's capital gains, dividends/interest, and medical expenses:
+    // use a manual per-year override if one exists, otherwise fall back to the
+    // default sliders (optionally compounding with portfolio growth rate).
+    const override = YEARLY_OVERRIDES[year] || {};
+    const growthFactor = investGrows ? Math.pow(1 + tradGrowth, i) : 1;
+    const capGains = override.capGains !== undefined ? override.capGains : Math.round(capGainsDefault * growthFactor);
+    const divInt = override.divInt !== undefined ? override.divInt : Math.round(divIntDefault * growthFactor);
+    const medicalExpenses = override.medical !== undefined ? override.medical : medicalDefault;
+
+    // HSA grows first, then covers this year's medical expenses if enabled and
+    // funds remain. Only the portion NOT covered by the HSA is "unreimbursed"
+    // and eligible for the NJ medical deduction — HSA-paid expenses aren't
+    // unreimbursed, so they lose that deduction (accurate to NJ tax rules).
+    hsaBalance *= (1 + hsaGrowth);
+    let hsaCoveredMedical = 0;
+    if (useHSAForMedical) {
+      hsaCoveredMedical = Math.min(medicalExpenses, hsaBalance);
+      hsaBalance -= hsaCoveredMedical;
+    }
+    const unreimbursedMedical = medicalExpenses - hsaCoveredMedical; // what's left for the NJ deduction
+    // HSA-covered medical expenses don't hit cash — they're paid from the HSA,
+    // tax-free, outside the cash flow entirely. Only the unreimbursed portion
+    // (if HSA is disabled or depleted) still needs to come from cash — but
+    // "medical expenses" as a cash outflow was never separately modeled before
+    // (only its NJ deduction effect was); this HSA logic doesn't change cash
+    // flow, only the NJ medical deduction eligibility.
+    const otherInvestmentIncome = capGains + divInt;
+
+    // Inflation-adjusted values for this year
+    const brackets = inflatedBrackets(filing, year);
+    const stdDed = inflatedStdDed(filing, year);
+
+    // Per-year MAGI cap: a single unified constraint chosen per row via dropdown.
+    // 'nj200'/'nj250' = NJ Senior Freeze/ANCHOR (fixed, not inflated).
+    // 'irmaa0'-'irmaa3' = IRMAA tiers (bracket 2 years ahead, grown at the IRMAA bracket growth slider).
+    // 'none' = no cap. Default for un-overridden years: NJ Freeze $200K.
+    const capType = override.capType !== undefined ? override.capType : 'nj250';
+    let magiCap;
+    switch (capType) {
+      case 'nj200':  magiCap = 200000; break;
+      case 'nj250':  magiCap = 250000; break;
+      case 'irmaa0': magiCap = irmaaLimitForYear(218000, year); break;
+      case 'irmaa1': magiCap = irmaaLimitForYear(274000, year); break;
+      case 'irmaa2': magiCap = irmaaLimitForYear(342000, year); break;
+      case 'irmaa3': magiCap = irmaaLimitForYear(410000, year); break;
+      case 'none':
+      default:       magiCap = 999999999; break;
+    }
+    // Both the bracket-strategy IRMAA arg and NJ cap arg now use the same unified cap;
+    // the strategy takes the lower of bracket room and magiCap.
+    // NJ Freeze ($200K) and ANCHOR ($250K) are tested against NJ income (SS excluded);
+    // IRMAA tiers and 'none' are tested against MAGI.
+    const capOnNJIncome = capType === 'nj200' || capType === 'nj250';
+    const irmaaLimit = capOnNJIncome ? 999999999 : magiCap;
+    const njCap = capOnNJIncome ? 999999999 : magiCap;
+
+    const { gross: baseGross, total: baseOrdinary, rawSS, taxableSS } = ssIncome(year, otherInvestmentIncome);
+    const rmdAmt = rmd(trad, age);
+    const tradAvail = Math.max(0, trad - rmdAmt);
+
+    let actualConv;
+    if (strategy === 'fixed') {
+      actualConv = Math.min(fixedConv, tradAvail);
+    } else {
+      // Pass rmdAmt as the "locked" mandatory distribution.
+      actualConv = calcOptimalConv(baseOrdinary, rmdAmt, brackets, stdDed, irmaaLimit, njCap, strategy, tradAvail, conversionBuffer,
+        capOnNJIncome ? magiCap : undefined,
+        // nj200 (Stay NJ $200K test) counts gross Social Security; nj250 (ANCHOR) is NJ income only
+        baseOrdinary - taxableSS + (capType === 'nj200' ? rawSS : 0));
+    }
+    actualConv = Math.max(0, actualConv);
+
+    const totalDist = rmdAmt + actualConv;
+    trad -= totalDist;
+    roth += actualConv;
+
+    // ===== TAX CALC IN THREE LAYERS =====
+    // Layer 0: baseline (annuity + SS + cap gains/div, no IRA distributions)
+    // Layer 1: baseline + RMD + gap withdrawal (both mandatory — RMD by law,
+    // gap withdrawal because the annuity income it replaces is gone that year)
+    // Layer 2: baseline + RMD + gap withdrawal + conversion (the voluntary part)
+    // This isolates the mandatory distributions' tax cost from the conversion's
+    // incremental tax cost.
+    const mandatoryDist = rmdAmt;
+    const magi = baseOrdinary + totalDist;
+    // Cap gains taxed at preferential 15% federal rate; ordinary income (annuity,
+    // SS, dividends/interest, conversions, RMDs) taxed at regular brackets.
+    // OBBBA senior deduction phases out 6%/$ over $150K MAGI (MFJ).
+    const obbba = obbbaDed(magi, numSeniors, year);
+    const ordinaryTotal = baseOrdinary - capGains + totalDist;
+    const taxable = Math.max(0, ordinaryTotal - stdDed - obbba);
+    const totalTax = fedTax(taxable, brackets) + capGains * 0.15;
+
+    const ordinaryBase = baseOrdinary - capGains;
+    const obbbaBase = obbbaDed(ordinaryBase, numSeniors, year);
+    const baseTaxable = Math.max(0, ordinaryBase - stdDed - obbbaBase);
+    const baseTax = fedTax(baseTaxable, brackets) + capGains * 0.15;
+
+    const rmdOnlyMagi = ordinaryBase + mandatoryDist;
+    const obbbaRmd = obbbaDed(rmdOnlyMagi, numSeniors, year);
+    const rmdOnlyTaxable = Math.max(0, rmdOnlyMagi - stdDed - obbbaRmd);
+    const rmdOnlyTax = fedTax(rmdOnlyTaxable, brackets) + capGains * 0.15;
+
+    const rmdTax = rmdOnlyTax - baseTax;       // federal tax attributable to RMD + gap withdrawal
+    const convTax = totalTax - rmdOnlyTax;     // federal tax attributable to conversion alone
+    const effRate = magi > 0 ? totalTax / magi : 0;
+
+    // NIIT: 3.8% on the lesser of net investment income (cap gains + dividends/
+    // interest) or the amount MAGI exceeds $250K MFJ. Conversions and RMDs are
+    // NOT themselves NIIT income, but they DO push MAGI up, which can trigger
+    // NIIT on investment income that would otherwise sit under the threshold.
+    const niit = calcNIIT(magi, otherInvestmentIncome, filing);
+    // Isolate how much of the NIIT is attributable to the conversion specifically:
+    // compare NIIT with vs without the conversion's contribution to MAGI.
+    const magiWithoutConv = baseOrdinary + rmdAmt;
+    const niitWithoutConv = calcNIIT(magiWithoutConv, otherInvestmentIncome, filing);
+    const niitFromConv = niit - niitWithoutConv;
+
+    // ===== NJ STATE TAX (same three-layer approach) =====
+    // NJ excludes Social Security entirely (rawSS subtracted out), has no standard
+    // deduction (only a personal exemption), brackets fixed/not inflation-indexed,
+    // and taxes IRA distributions (RMD + conversion) as ordinary income.
+    // Exemption = base personal exemption + $1,000/person for each spouse 65+.
+    // Medical expense deduction = unreimbursed medical expenses exceeding 2% of
+    // NJ gross income (computed per income layer, since gross income itself
+    // changes across the three layers).
+    const njExemption = NJ_PERSONAL_EXEMPTION[filing] + (NJ_SENIORS_65_PLUS[filing] * NJ_SENIOR_EXEMPTION_PER_PERSON);
+    // baseOrdinary only contains the federally taxable 85% of SS, so remove that 85% (taxableSS),
+    // not the full benefit — otherwise NJ income is understated by 15% of SS.
+    const njBaseIncome = baseOrdinary - taxableSS; // annuity + cap gains + dividends, SS excluded
+    const njMedicalDeduction = (grossIncomeForMedical) => Math.max(0, unreimbursedMedical - (grossIncomeForMedical * 0.02));
+
+    const njGrossTotal = njBaseIncome + totalDist;
+    const njGrossBase = njBaseIncome;
+    const njGrossRmdOnly = njBaseIncome + mandatoryDist;
+
+    const njTaxableTotal = Math.max(0, njGrossTotal - njExemption - njMedicalDeduction(njGrossTotal));
+    const njTaxableBase = Math.max(0, njGrossBase - njExemption - njMedicalDeduction(njGrossBase));
+    const njTaxableRmdOnly = Math.max(0, njGrossRmdOnly - njExemption - njMedicalDeduction(njGrossRmdOnly));
+    const njTotalTax = njTax(njTaxableTotal, filing);
+    const njBaseTax = njTax(njTaxableBase, filing);
+    const njRmdOnlyTax = njTax(njTaxableRmdOnly, filing);
+    const njRmdTax = njRmdOnlyTax - njBaseTax;     // NJ tax attributable to RMD alone
+    const njConvTax = njTotalTax - njRmdOnlyTax;   // NJ tax attributable to conversion alone
+
+    // irmaaHit is properly computed in Pass 2 below (with the real 2-year
+    // lookback applied) — this placeholder just satisfies the row object shape
+    // until Pass 2 overwrites it.
+    const irmaaHit = false;
+    const capTestIncome = njGrossTotal + (capType === 'nj200' ? rawSS : 0);
+    const njCapHit = capOnNJIncome ? capTestIncome > magiCap : (njCap < 999999 && magi > njCap);
+    const capHit = magiCap < 999999999 && (capOnNJIncome ? capTestIncome > magiCap : magi > magiCap);
+    const mr = margRate(taxable, brackets);
+
+    // ===== CASH SHORTFALL TRACKING =====
+    // RMD is a forced distribution — the gross amount lands in cash/brokerage
+    // (it's not staying invested in the IRA), so it's a real cash INFLOW.
+    // Annuity and Social Security are real income that lands in your bank account.
+    // Capital gains and dividends/interest are NOT included here (per user
+    // preference) — they're treated as staying invested/reinvested rather than
+    // becoming spendable cash, even though tax is still owed on them (see
+    // totalBaseTax below, which still reflects tax on the full base income
+    // including cap gains/dividends).
+    const totalConvTax = convTax + njConvTax;     // tax cost attributable to the voluntary conversion only
+    const totalRmdTax = rmdTax + njRmdTax;        // tax cost attributable to RMD + gap withdrawal (mandatory distributions)
+    const totalBaseTax = baseTax + njBaseTax;     // tax cost attributable to base income (annuity+SS+investments)
+    // ===== NJ INCOME, PROPERTY TAX, PROPERTY TAX REBATE =====
+    // NJ income = annuity + dividends/interest + cap gains + all IRA distributions
+    // (RMD, annuity-gap withdrawal, Roth conversion). Social Security is excluded by NJ.
+    const njIncome = njGrossTotal;
+    const stayIncome = njGrossTotal + rawSS; // Stay NJ / Senior Freeze income: NJ income + gross Social Security
+    const propertyTax = propertyTaxStart * Math.pow(1 + propertyTaxGrowth, year - 2026);
+    const propRebate = propertyTaxRebate(njIncome, stayIncome, propertyTax, rebateRule, year);
+    let netRothCredit = actualConv; // how much actually reaches the Roth
+    const livingExpenses = livingExpensesBase * Math.pow(1 + livingGrowth, year - 2026);
+    let cashFlowOut = livingExpenses + totalBaseTax + (propertyTaxExtra ? propertyTax : 0); // living expenses + tax on base income always come out of cash
+    let cashFlowIn = baseGross + rmdAmt + cashInflow + propRebate; // annuity+SS (gross) + RMD + manual inflow
+
+    // Partial IRA withholding: taxWithholdPct (0-100%) of the FEDERAL conversion
+    // tax is withheld directly from the IRA distribution, reducing what reaches
+    // the Roth. NJ conversion tax and NIIT are always paid from cash regardless
+    // of this setting (custodians don't withhold state tax or NIIT on conversions).
+    const fedWithheld = convTax * taxWithholdPct;
+    netRothCredit = actualConv - fedWithheld;
+    roth -= fedWithheld; // the withheld portion never made it to the Roth — it went to the IRS
+    cashFlowOut += njConvTax + (convTax - fedWithheld); // NJ tax + whatever fed tax wasn't withheld, both from cash
+
+    // RMD's own tax (fed + NJ) is always paid from cash — RMD withholding isn't modeled
+    // as a separate toggle here since it's mandatory regardless of conversion strategy.
+    cashFlowOut += totalRmdTax;
+
+    // NIIT is a real federal tax bill, paid from cash regardless of the
+    // IRA-withholding toggle (custodians don't withhold NIIT on conversions).
+    cashFlowOut += niit;
+
+    // Net cash deficit/surplus for the year: inflow minus outflow, before this
+    // year's cash growth is applied to the running balance (Pass 3). Positive =
+    // surplus (cash grew from this year's activity alone); negative = deficit.
+    const netCashFlow = cashFlowIn - cashFlowOut;
+
+    rows.push({ year, age, conv: actualConv, netRothCredit, rmdAmt, convTax, njConvTax, totalConvTax,
+      rmdTax, njRmdTax, totalRmdTax, totalTax, njTotalTax, effRate, trad, roth, niit, niitFromConv,
+      grossInc: baseGross, magi, irmaaLimit, irmaaHit, njCap, njCapHit, capType, magiCap, capHit,
+      margR: mr, baseOrdinary, capGains, divInt, medicalExpenses, hsaCoveredMedical, unreimbursedMedical, hsaBalance,
+      cashFlowOut, cashFlowIn, netCashFlow, livingExpenses, njIncome, stayIncome, propertyTax, propRebate });
+  }
+
+  // ===== PASS 2: APPLY IRMAA SURCHARGE WITH REAL 2-YEAR LOOKBACK =====
+  // Your year Y Medicare premium is based on your year Y-2 MAGI (CMS uses the
+  // most recently filed tax return, which lags 2 years). For years 2026-2027,
+  // we don't have a prior in-model MAGI to look back to, so no surcharge is
+  // assumed those two years (i.e. assume current premiums reflect pre-conversion
+  // income). From 2028 onward, the surcharge is computed from the row 2 years back.
+  const magiByYear = {};
+  rows.forEach(r => { magiByYear[r.year] = r.magi; });
+
+  for (const r of rows) {
+    const lookbackYear = r.year - 2;
+    const lookbackMagi = magiByYear[lookbackYear]; // undefined if outside our 15-year window
+    const irmaaSurcharge = lookbackMagi !== undefined ? irmaaSurchargeForMAGI(lookbackMagi, r.year) : 0;
+
+    r.irmaaSurcharge = irmaaSurcharge;
+    r.cashFlowOut += irmaaSurcharge;
+
+    // Overwrite irmaaHit (originally computed against THIS year's own MAGI in
+    // the main loop) with the historically-accurate version: are you actually
+    // paying an IRMAA surcharge THIS year, based on your MAGI from 2 years ago?
+    // This matches the real-world mechanics and is now consistent with the
+    // irmaaSurcharge dollar figure above, instead of contradicting it.
+    r.irmaaHit = irmaaSurcharge > 0;
+
+    // All-in tax for the year: federal income tax + NJ income tax + NIIT + IRMAA
+    // surcharge, minus the NJ property tax rebate.
+    r.allInTax = r.totalTax + r.njTotalTax + r.niit + irmaaSurcharge - r.propRebate;
+  }
+
+  // ===== PASS 3: FINALIZE CASH BALANCE (sequential, growth-compounded) =====
+  let cash = STATE.outsideCash;
+  for (const r of rows) {
+    cash *= (1 + cashGrowth);
+    cash = cash - r.cashFlowOut + r.cashFlowIn;
+    r.cash = cash;
+    r.cashShortfall = cash < 0;
+  }
+
+  return rows;
+}
+
+function update() {
+  summarizeIncome();
+  const strategy = $('conv-strategy').value;
+  $('fixed-conv-row').style.display = strategy === 'fixed' ? 'flex' : 'none';
+  if (strategy === 'fixed') {
+    $('conv-val').textContent = fmt(parseInt($('conv-slider').value));
+  }
+  $('trad-growth-val').textContent = parseFloat($('trad-growth-input').value).toFixed(1) + '%';
+  $('roth-growth-val').textContent = parseFloat($('roth-growth-input').value).toFixed(1) + '%';
+  $('capgains-default-val').textContent = fmt(parseInt($('capgains-default').value));
+  $('divint-default-val').textContent = fmt(parseInt($('divint-default').value));
+  $('start-year-val').textContent = $('start-year-input').value;
+  $('age-val').textContent = 'Age ' + $('age-slider').value;
+  $('medical-expenses-default-val').textContent = fmt(parseInt($('medical-expenses-default').value));
+  $('conversion-buffer-val').textContent = fmt(parseInt($('conversion-buffer-input').value));
+  $('irmaa-growth-val').textContent = parseFloat($('irmaa-growth-input').value).toFixed(1) + '%';
+  $('tax-withhold-pct-val').textContent = $('tax-withhold-pct-input').value + '%';
+
+  const rows = project();
+  const r0 = rows[0], rLast = rows[rows.length - 1];
+
+  $('summary-grid').innerHTML = `
+    <div class="s-metric"><div class="s-label">Year 1 conversion</div><div class="s-value">${fmt(r0.conv)}</div></div>
+    <div class="s-metric"><div class="s-label">Year 1 total tax (net of property tax rebate)</div><div class="s-value amber">${fmt(r0.allInTax)}</div><div class="s-label" style="margin:2px 0 0;font-size:10px;">conversion: ${fmt(r0.totalConvTax)} · rebate: ${fmt(r0.propRebate)}</div></div>
+    <div class="s-metric"><div class="s-label">Year 1 NIIT</div><div class="s-value ${r0.niit > 0 ? 'amber' : 'green'}">${fmt(r0.niit)}</div></div>
+    <div class="s-metric"><div class="s-label">Marginal rate</div><div class="s-value ${r0.margR >= 0.32 ? 'red' : r0.margR >= 0.24 ? 'amber' : 'green'}">${(r0.margR*100).toFixed(0)}%</div></div>
+    <div class="s-metric"><div class="s-label">Year 1 MAGI</div><div class="s-value ${r0.irmaaHit || r0.njCapHit ? 'red' : 'green'}">${fmtK(r0.magi)}</div></div>
+    <div class="s-metric"><div class="s-label">Cash after year 1</div><div class="s-value ${r0.cashShortfall ? 'red' : 'green'}">${fmtK(r0.cash)}</div></div>
+  `;
+
+  const warns = [];
+  if (r0.irmaaHit) warns.push(`⚠ IRMAA: Year 1 MAGI (${fmt(r0.magi)}) exceeds IRMAA threshold.`);
+  if (r0.njCapHit) warns.push(r0.capType === 'nj200' || r0.capType === 'nj250'
+    ? `⚠ NJ cap: Year 1 income (${fmt(r0.capType === 'nj200' ? r0.stayIncome : r0.njIncome)}) exceeds the ${fmt(r0.magiCap)} limit.`
+    : `⚠ Cap: Year 1 MAGI (${fmt(r0.magi)}) exceeds the ${fmt(r0.njCap)} limit.`);
+  if (r0.niit > 0) warns.push(`⚠ NIIT: Year 1 triggers ${fmt(r0.niit)} in Net Investment Income Tax (MAGI exceeds the $250K fixed threshold).`);
+
+  // Scan all years for the first cash shortfall, not just year 1 — shortfalls
+  // often show up later as conversion taxes compound and outside cash depletes.
+  const firstShortfallYear = rows.find(r => r.cashShortfall);
+  if (firstShortfallYear) {
+    warns.push(`⚠ Cash shortfall: outside cash runs negative in ${firstShortfallYear.year} (projected balance ${fmt(firstShortfallYear.cash)}). Consider reducing conversions, switching to IRA withholding, or adding cash inflow.`);
+  }
+
+  $('irmaa-warn').innerHTML = warns.length ? `<div class="warn">${warns.join('<br>')}</div>` : '';
+
+  renderCharts(rows);
+  renderTable(rows);
+  if ($('panel-scen') && $('panel-scen').style.display === 'block') renderScenarios();
+}
+
+function renderCharts(rows) {
+  const labels = rows.map(r => r.year);
+
+  if (balChart) balChart.destroy();
+  balChart = new Chart($('balChart').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Traditional IRA', data: rows.map(r => Math.round(r.trad)), backgroundColor: '#FAC775', borderRadius: 3 },
+        { label: 'Roth IRA', data: rows.map(r => Math.round(r.roth)), backgroundColor: '#5DCAA5', borderRadius: 3 },
+      ]
+    },
+    options: chartOpts(v => fmtK(v))
+  });
+
+  if (taxChart) taxChart.destroy();
+  taxChart = new Chart($('taxChart').getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Federal conversion tax', data: rows.map(r => Math.round(r.convTax)), backgroundColor: '#F0997B', borderRadius: 3 },
+        { label: 'NJ conversion tax', data: rows.map(r => Math.round(r.njConvTax)), backgroundColor: '#E8A33D', borderRadius: 3 },
+        { label: 'RMD tax (Fed+NJ)', data: rows.map(r => Math.round(r.totalRmdTax)), backgroundColor: '#AFA9EC', borderRadius: 3 },
+        { label: 'IRMAA surcharge', data: rows.map(r => Math.round(r.irmaaSurcharge)), backgroundColor: '#E07B7B', borderRadius: 3 },
+        { label: 'NIIT', data: rows.map(r => Math.round(r.niit)), backgroundColor: '#7BA5E0', borderRadius: 3 },
+      ]
+    },
+    options: chartOpts(v => fmtK(v))
+  });
+
+  if (cashChart) cashChart.destroy();
+  cashChart = new Chart($('cashChart').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Outside cash balance',
+          data: rows.map(r => Math.round(r.cash)),
+          borderColor: '#3B5BDB',
+          backgroundColor: rows.map(r => r.cashShortfall ? 'rgba(153,60,29,0.15)' : 'rgba(59,91,219,0.08)'),
+          fill: true,
+          tension: 0.25,
+          pointBackgroundColor: rows.map(r => r.cashShortfall ? '#993C1D' : '#3B5BDB'),
+          pointRadius: 4,
+        },
+      ]
+    },
+    options: chartOpts(v => fmtK(v))
+  });
+}
+
+function chartOpts(tickFmt) {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { labels: { font: { size: 11 }, boxWidth: 12 } },
+      tooltip: { callbacks: { label: ctx => ' ' + fmt(ctx.raw) } }
+    },
+    scales: {
+      x: { ticks: { font: { size: 10 } }, grid: { color: '#f0f0ec' } },
+      y: { ticks: { font: { size: 10 }, callback: tickFmt }, grid: { color: '#f0f0ec' } }
+    }
+  };
+}
+
+function renderTable(rows) {
+  $('table-body').innerHTML = rows.map(r => `
+    <tr>
+      <td>${r.year}</td>
+      <td>${r.age}</td>
+      <td><input type="text" inputmode="numeric" value="${r.capGains}"
+            style="width:72px; font-size:12px; padding:3px 4px; border:1px solid #e0e0db; border-radius:5px; text-align:right; font-family:inherit;"
+            onchange="setYearlyOverride(${r.year}, 'capGains', this.value)"></td>
+      <td><input type="text" inputmode="numeric" value="${r.divInt}"
+            style="width:72px; font-size:12px; padding:3px 4px; border:1px solid #e0e0db; border-radius:5px; text-align:right; font-family:inherit;"
+            onchange="setYearlyOverride(${r.year}, 'divInt', this.value)"></td>
+      <td><input type="text" inputmode="numeric" value="${r.medicalExpenses}"
+            style="width:72px; font-size:12px; padding:3px 4px; border:1px solid #e0e0db; border-radius:5px; text-align:right; font-family:inherit;"
+            onchange="setYearlyOverride(${r.year}, 'medical', this.value)"></td>
+      <td>${r.hsaCoveredMedical > 0 ? fmt(r.hsaCoveredMedical) : '—'}</td>
+      <td>${fmt(r.unreimbursedMedical)}</td>
+      <td>${fmtK(r.hsaBalance)}</td>
+      <td>${fmt(r.baseOrdinary)}</td>
+      <td>${fmt(r.conv)}</td>
+      <td>${r.rmdAmt > 0 ? fmt(r.rmdAmt) : '—'}</td>
+      <td>${fmt(r.magi)}</td>
+      <td>${fmt(r.njIncome)}</td>
+      <td>${fmt(r.stayIncome)}</td>
+      <td><select
+            style="font-size:11px; padding:3px 2px; border:1px solid ${r.capHit ? '#F0997B' : '#e0e0db'}; border-radius:5px; font-family:inherit; max-width:150px;"
+            onchange="setYearlyOverride(${r.year}, 'capType', this.value)">
+            <option value="nj200" ${r.capType === 'nj200' ? 'selected' : ''}>NJ Freeze $200K (incl. SS)</option>
+            <option value="nj250" ${r.capType === 'nj250' ? 'selected' : ''}>ANCHOR $250K (excl. SS)</option>
+            <option value="irmaa0" ${r.capType === 'irmaa0' ? 'selected' : ''}>IRMAA Std ${fmtK(irmaaLimitForYear(218000, r.year))}</option>
+            <option value="irmaa1" ${r.capType === 'irmaa1' ? 'selected' : ''}>IRMAA T1 ${fmtK(irmaaLimitForYear(274000, r.year))}</option>
+            <option value="irmaa2" ${r.capType === 'irmaa2' ? 'selected' : ''}>IRMAA T2 ${fmtK(irmaaLimitForYear(342000, r.year))}</option>
+            <option value="irmaa3" ${r.capType === 'irmaa3' ? 'selected' : ''}>IRMAA T3 ${fmtK(irmaaLimitForYear(410000, r.year))}</option>
+            <option value="none" ${r.capType === 'none' ? 'selected' : ''}>No cap</option>
+          </select></td>
+      <td>${r.capHit ? '<span class="pill pill-amber">Over</span>' : '<span class="pill pill-green">OK</span>'}</td>
+      <td>${fmt(r.convTax)}</td>
+      <td>${fmt(r.njConvTax)}</td>
+      <td>${fmt(r.totalRmdTax)}</td>
+      <td>${r.irmaaSurcharge > 0 ? fmt(r.irmaaSurcharge) : '—'}</td>
+      <td>${r.niit > 0 ? fmt(r.niit) : '—'}</td>
+      <td>${fmt(r.totalTax + r.niit)}</td>
+      <td>${fmt(r.njTotalTax)}</td>
+      <td>${fmt(r.propertyTax)}</td>
+      <td>${r.propRebate > 0 ? '-' + fmt(r.propRebate) : '$0'}</td>
+      <td><strong>${fmt(r.allInTax)}</strong></td>
+      <td>${(r.margR*100).toFixed(0)}%</td>
+      <td>${(r.effRate*100).toFixed(1)}%</td>
+      <td>${fmt(r.livingExpenses)}</td>
+      <td>${fmt(r.cashFlowIn)}</td>
+      <td>${r.cashFlowOut > 0 ? fmt(r.cashFlowOut) : '—'}</td>
+      <td style="${r.netCashFlow < 0 ? 'color:#993C1D; font-weight:600;' : 'color:#0F6E56;'}">${r.netCashFlow >= 0 ? '+' : ''}${fmt(r.netCashFlow)}</td>
+      <td style="${r.cashShortfall ? 'color:#993C1D; font-weight:700;' : ''}">${fmt(r.cash)}${r.cashShortfall ? ' ⚠' : ''}</td>
+      <td>${fmtK(r.trad)}</td>
+      <td>${fmtK(r.roth)}</td>
+      <td style="font-weight:600;">${fmtK(r.trad + r.roth + r.cash + r.hsaBalance)}</td>
+    </tr>`).join('');
+}
+
+
+// ---- Scenario comparison: A / B / C -------------------------------------
+let scenChart = null;
+function runScenarios() {
+  const saved = YEARLY_OVERRIDES;
+  const mk = f => { const o = {}; for (let y = 2026; y <= 2070; y++) o[y] = { capType: f(y) }; return o; };
+  const defs = {
+    A: mk(() => 'nj200'),
+    B: mk(y => y <= 2027 ? 'nj250' : 'nj200'),
+    C: saved,
+  };
+  const out = {};
+  try {
+    for (const k of ['A','B','C']) {
+      YEARLY_OVERRIDES = defs[k];
+      const rows = project(); let cum = 0;
+      out[k] = rows.map(r => { cum += r.allInTax; return {
+        year: r.year, age: r.age, tax: r.allInTax, cumTax: cum, cash: r.cash, trad: r.trad, roth: r.roth,
+        assets: r.trad + r.roth + r.cash + r.hsaBalance, conv: r.conv }; });
+    }
+  } finally { YEARLY_OVERRIDES = saved; }
+  return out;
+}
+function renderScenarios() {
+  const S = runScenarios(), n = S.C.length;
+  const col = {A:'#B45309', B:'#7C3AED', C:'#0F6E56'};
+  // summary: catch-up years for C vs A and B
+  const catchUp = (O) => {
+    for (let i = 0; i < n; i++) if (S.C.slice(i).every((c, j) => c.assets > O[i + j].assets)) return S.C[i].year;
+    return null;
+  };
+  const taxCatch = (O) => { const c = S.C.find((c, i) => c.year > S.C[1].year && c.cumTax <= O[i].cumTax); return c ? c.year : null; };
+  const worst = (O) => S.C.reduce((m, c, i) => (c.assets - O[i].assets < m.d ? {d: c.assets - O[i].assets, y: c.year} : m), {d: Infinity, y: 0});
+  const line = k => { const w = worst(S[k]); return `<b>C vs ${k}:</b> assets ahead for good from ${catchUp(S[k]) || 'never'} · cumulative tax lower from ${taxCatch(S[k]) || 'never'} · worst assets gap ${fmtK(w.d)} in ${w.y}`; };
+  const tot = k => `<b>${k}</b>: total tax ${fmtK(S[k][n-1].cumTax)}, converted ${fmtK(S[k].reduce((a, r) => a + r.conv, 0))}, final assets ${fmtK(S[k][n-1].assets)}`;
+  $('scen-summary').innerHTML = [tot('A'), tot('B'), tot('C'), line('A'), line('B')].join('<br>');
+  // chart: total assets
+  const ctx = $('scenChart').getContext('2d');
+  if (scenChart) scenChart.destroy();
+  scenChart = new Chart(ctx, { type: 'line', data: { labels: S.C.map(r => r.year),
+    datasets: ['A','B','C'].map(k => ({ label: 'Total assets ' + k, data: S[k].map(r => r.assets), borderColor: col[k], backgroundColor: 'transparent', tension: 0.25, pointRadius: 0, borderWidth: 2 })) },
+    options: chartOpts(v => fmtK(v)) });
+  // table
+  const groups = [['Total tax','tax'],['Cumulative tax','cumTax'],['Cash','cash'],['Trad IRA','trad'],['Roth IRA','roth'],['Total assets','assets']];
+  let h = '<thead><tr><th style="text-align:left">Age</th><th style="text-align:left">Year</th>' + groups.map(g => `<th colspan="3" style="text-align:center;border-left:1px solid #ddd">${g[0]}</th>`).join('') + '</tr><tr><th></th><th></th>' +
+    groups.map(() => ['A','B','C'].map((k, i) => `<th style="${i === 0 ? 'border-left:1px solid #ddd;' : ''}color:${col[k]}">${k}</th>`).join('')).join('') + '</tr></thead><tbody>';
+  h += S.C.map((r, i) => `<tr><td style="text-align:left">${r.age}</td><td style="text-align:left">${r.year}</td>` + groups.map(g => ['A','B','C'].map((k, j) => {
+    const best = g[1] === 'tax' || g[1] === 'cumTax' ? Math.min(S.A[i][g[1]], S.B[i][g[1]], S.C[i][g[1]]) : Math.max(S.A[i][g[1]], S.B[i][g[1]], S.C[i][g[1]]);
+    const v = S[k][i][g[1]];
+    return `<td style="${j === 0 ? 'border-left:1px solid #ddd;' : ''}${v === best && g[1] !== 'cash' ? 'font-weight:600;' : ''}">${fmtK(v)}</td>`; }).join('')).join('') + '</tr>').join('') + '</tbody>';
+  $('scen-table').innerHTML = h;
+}
+
+function setTab(tab, btn) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  ['balances','tax','cash','table','scen'].forEach(p => $('panel-'+p).style.display = p === tab ? 'block' : 'none');
+  if (tab === 'scen') renderScenarios();
+  setTimeout(() => { if(balChart) balChart.resize(); if(taxChart) taxChart.resize(); if(cashChart) cashChart.resize(); }, 30);
+}
+
+// Accepts typed formatting like "$1,741,131.55" — strips $ , spaces; keeps one decimal point.
+function parseMoney(str) {
+  const cleaned = String(str).replace(/[^0-9.]/g, '');
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? 0 : Math.round(n);
+}
+function onBalanceInput(which, el) {
+  const num = parseMoney(el.value);
+  if (which === 'trad') STATE.tradIRA = num;
+  if (which === 'roth') STATE.rothIRA = num;
+  if (which === 'cash') STATE.outsideCash = num;
+  if (which === 'hsa') STATE.hsaBalance = num;
+  update();
+}
+// Re-display as $1,234,567 once the person leaves the box (not while typing).
+function formatBalanceInput(el) {
+  el.value = '$' + parseMoney(el.value).toLocaleString('en-US');
+}
+
+function askClaude() {
+  const rows = project();
+  const r0 = rows[0], rLast = rows[rows.length - 1];
+  const conv = parseInt($('conv-slider').value);
+  const tradGrowth = $('trad-growth-input').value;
+  const rothGrowth = $('roth-growth-input').value;
+  const filing = $('filing-select').value === 'mfj' ? 'married filing jointly' : 'single';
+  const shortfallNote = rows.some(r => r.cashShortfall) ? ` Cash shortfall projected starting ${rows.find(r => r.cashShortfall).year}.` : ' No cash shortfall projected.';
+  const totalIrmaaSurcharge = rows.reduce((s, r) => s + r.irmaaSurcharge, 0);
+  const irmaaNote = totalIrmaaSurcharge > 0 ? ` Total projected IRMAA surcharge over ${rows.length} years: ${fmt(totalIrmaaSurcharge)} (both spouses on Medicare, 2-year MAGI lookback applied).` : ` No IRMAA surcharge projected over ${rows.length} years.`;
+  const livingExp = parseInt($('living-expenses-input').value) || 0;
+  const prompt = `Here's my Roth conversion forecast: Traditional IRA ${fmt(STATE.tradIRA)} growing at ${tradGrowth}%, Roth IRA ${fmt(STATE.rothIRA)} growing at ${rothGrowth}%, outside cash ${fmt(STATE.outsideCash)}, annual living expenses ${fmt(livingExp)}, converting ${fmt(conv)}/year, filing ${filing}. ${incomeSummaryText()} Year 1: MAGI ${fmt(r0.magi)}, federal conversion tax ${fmt(r0.convTax)}, NJ conversion tax ${fmt(r0.njConvTax)}, NIIT ${fmt(r0.niit)}, at ${(r0.margR*100).toFixed(0)}% federal marginal rate, IRMAA hit: ${r0.irmaaHit}.${shortfallNote}${irmaaNote} By ${rows.length} years out (${rLast.year}, age ${rLast.age}): Traditional IRA ${fmtK(rLast.trad)}, Roth IRA ${fmtK(rLast.roth)}. What's your assessment? Any adjustments to consider given NJ residency, the SS phase-in, IRMAA management (including the 2-year lookback on Medicare premiums), NIIT exposure on investment income, and cash flow to cover conversion taxes, living expenses, and IRMAA surcharges?`;
+
+  if (typeof sendPrompt === 'function') {
+    // Running inside Claude.ai — send directly to chat
+    sendPrompt(prompt);
+  } else {
+    // Running standalone (e.g. on Netlify) — copy to clipboard instead
+    navigator.clipboard.writeText(prompt).then(() => {
+      alert('Prompt copied to clipboard! Paste it into a Claude.ai chat to get an analysis.');
+    }).catch(() => {
+      // Fallback if clipboard API is blocked
+      window.prompt('Copy this prompt and paste into Claude.ai:', prompt);
+    });
+  }
+}
+
+update();
+</script>
+</body>
+</html>
