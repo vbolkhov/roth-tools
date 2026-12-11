@@ -34,7 +34,7 @@ tr.tot td{font-weight:700}
 #tip{position:fixed;pointer-events:none;background:#000d;color:#fff;font-size:12px;padding:6px 8px;border-radius:6px;display:none;white-space:pre}
 .note{font-size:12px;color:var(--mute)}
 .btns{display:flex;flex-wrap:wrap;gap:8px}
-</style></head><body><div class="wrap">
+input.cell{width:92px;text-align:right;padding:3px 5px;font-size:13px}input.cell.ov{border-color:var(--acc);background:rgba(31,111,235,.12)}</style></head><body><div class="wrap">
 <h1>Retirement Income Planner</h1>
 <p class="sub">Enter Social Security, pensions and other income streams with start and end years. Get a year-by-year schedule and a file you can load into a Roth conversion forecaster. Everything runs in your browser; nothing is stored or sent anywhere.</p>
 
@@ -60,7 +60,7 @@ tr.tot td{font-weight:700}
 <div class="card"><h2>Schedule</h2>
 <div id="chart"></div><div class="legend" id="legend"></div>
 <div class="tw" style="margin-top:12px"><table id="tbl"></table></div>
-<p class="note">First year is prorated from the start month. End year is included. "Lifetime" runs to the plan end year. COLA compounds from the "stated as of" year.</p>
+<p class="note"><b>Any cell in the table can be typed over</b> (for example a different amount in each year); edited cells are highlighted, and clearing a cell restores the calculated value. First year is prorated from the start month. End year is included. "Lifetime" runs to the plan end year. COLA compounds from the "stated as of" year.</p>
 </div>
 
 <div class="card"><h2>Save / load</h2>
@@ -77,11 +77,12 @@ const $=id=>document.getElementById(id);
 const COLORS=['#2f6fed','#e8590c','#2b9a66','#9c36b5','#d6a100','#0a9bb5','#c92a2a','#5c7080'];
 let sources=[];
 const DEF={ss:{type:'ss',label:'Social Security',taxablePercent:85,cola:2.5},pension:{type:'pension',label:'Pension',taxablePercent:100,cola:0},annuity:{type:'annuity',label:'Annuity',taxablePercent:100,cola:0}};
-function newSrc(k){const d=DEF[k];return{label:d.label,type:d.type,owner:'p1',amount:0,frequency:'month',startYear:+$('ps').value,startMonth:1,endYear:null,cola:d.cola,taxablePercent:d.taxablePercent,amountAsOf:'today'}}
+function newSrc(k){const d=DEF[k];return{label:d.label,type:d.type,owner:'p1',amount:0,frequency:'month',startYear:+$('ps').value,startMonth:1,endYear:null,cola:d.cola,taxablePercent:d.taxablePercent,amountAsOf:'today',overrides:{}}}
 const num=v=>isFinite(parseFloat(v))?parseFloat(v):0;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
 function planYears(){const a=+$('ps').value,b=+$('pe').value;const o=[];for(let y=a;y<=b;y++)o.push(y);return o}
 function amt(s,y){
+ if(s.overrides&&s.overrides[y]!==undefined)return s.overrides[y];
  const pe=+$('pe').value,end=s.endYear==null?pe:s.endYear;
  if(y<s.startYear||y>end)return 0;
  const annual=s.amount*(s.frequency==='month'?12:1);
@@ -97,7 +98,7 @@ function render(){
   const d=document.createElement('div');d.className='src';
   const w=[];if(s.endYear!=null&&s.endYear<s.startYear)w.push('End year is before start year.');
   if(s.startMonth<1||s.startMonth>12)w.push('Start month must be 1–12.');
-  d.innerHTML=`<div class="hd"><span style="color:${COLORS[i%8]}">● ${esc(s.label)}</span><button class="x" data-del="${i}">Remove</button></div>
+  d.innerHTML=`<div class="hd"><span style="color:${COLORS[i%8]}">● ${esc(s.label)}</span><span><button data-reset="${i}">Clear year edits</button> <button class="x" data-del="${i}">Remove</button></span></div>
   <div class="row">
   <label>Label<input data-i="${i}" data-k="label" value="${esc(s.label)}"></label>
   <label>Type<select data-i="${i}" data-k="type"><option value="ss">Social Security</option><option value="pension">Pension</option><option value="annuity">Annuity</option><option value="other">Other</option></select></label>
@@ -125,7 +126,7 @@ function table(){
  let h='<tr><th>Year</th>';if(b1)h+=`<th>${esc($('n1').value)} age</th>`;if(b2)h+=`<th>${esc($('n2').value)} age</th>`;
  sources.forEach((s,i)=>h+=`<th>${esc(uniq(i))}</th>`);h+='<th>Total</th><th>Taxable</th><th>Tax-free</th></tr>';
  sch.forEach(r=>{h+=`<tr><td>${r.year}</td>`;if(b1)h+=`<td>${r.year-b1}</td>`;if(b2)h+=`<td>${r.year-b2}</td>`;
-  sources.forEach((s,i)=>{const v=r.bySource[uniq(i)];h+=`<td>${v?'$'+fmt(v):'–'}</td>`});
+  sources.forEach((s,i)=>{const v=r.bySource[uniq(i)];const ov=s.overrides&&s.overrides[r.year]!==undefined;h+=`<td><input class="cell${ov?' ov':''}" data-oi="${i}" data-oy="${r.year}" inputmode="numeric" placeholder="–" value="${v?Math.round(v):(ov?0:'')}"></td>`});
   h+=`<td><b>$${fmt(r.total)}</b></td><td>$${fmt(r.taxable)}</td><td>$${fmt(r.total-r.taxable)}</td></tr>`});
  const sum=k=>sch.reduce((a,r)=>a+(k==='tax-free'?r.total-r.taxable:r[k]),0);
  h+=`<tr class="tot"><td>Sum</td>${b1?'<td></td>':''}${b2?'<td></td>':''}`;
@@ -159,15 +160,19 @@ function load(o){
  if(!o||o.schema!=='income-streams/v1'||!Array.isArray(o.sources))throw new Error('Not an income-streams/v1 file.');
  $('ps').value=o.planStartYear;$('pe').value=o.planEndYear;
  const p=o.people||[];$('n1').value=(p[0]&&p[0].name)||'Person 1';$('b1').value=(p[0]&&p[0].birthYear)||'';$('n2').value=(p[1]&&p[1].name)||'Person 2';$('b2').value=(p[1]&&p[1].birthYear)||'';
- sources=o.sources.map(s=>({label:s.label||'Source',type:s.type||'other',owner:s.owner||'p1',amount:num(s.amount),frequency:s.frequency==='year'?'year':'month',startYear:num(s.startYear),startMonth:s.startMonth||1,endYear:s.endYear==null?null:num(s.endYear),cola:num(s.cola),taxablePercent:s.taxablePercent==null?100:num(s.taxablePercent),amountAsOf:s.amountAsOf==='start'?'start':'today'}));
+ sources=o.sources.map(s=>({label:s.label||'Source',type:s.type||'other',owner:s.owner||'p1',amount:num(s.amount),frequency:s.frequency==='year'?'year':'month',startYear:num(s.startYear),startMonth:s.startMonth||1,endYear:s.endYear==null?null:num(s.endYear),cola:num(s.cola),taxablePercent:s.taxablePercent==null?100:num(s.taxablePercent),amountAsOf:s.amountAsOf==='start'?'start':'today',overrides:Object.fromEntries(Object.entries(s.overrides||{}).map(([k,v])=>[k,num(v)]))}));
  render()}
 document.addEventListener('click',e=>{
  const t=e.target;
  if(t.dataset.add){sources.push(newSrc(t.dataset.add));render()}
+ if(t.dataset.reset!=null){sources[+t.dataset.reset].overrides={};render()}
  if(t.dataset.del!=null){sources.splice(+t.dataset.del,1);render()}
 });
 document.addEventListener('change',e=>{
- const t=e.target;if(t.dataset.i==null)return;const s=sources[+t.dataset.i],k=t.dataset.k;
+ const t=e.target;
+ if(t.dataset.oi!=null){const s=sources[+t.dataset.oi],y=+t.dataset.oy,txt=t.value.replace(/[^0-9.]/g,'');
+  s.overrides=s.overrides||{};if(txt==='')delete s.overrides[y];else s.overrides[y]=parseFloat(txt);setTimeout(table,0);return}
+ if(t.dataset.i==null)return;const s=sources[+t.dataset.i],k=t.dataset.k;
  if(k==='life'){s.endYear=t.checked?null:(+$('pe').value);}
  else if(['label','type','owner','frequency','amountAsOf'].includes(k))s[k]=t.value;
  else if(k==='endYear')s.endYear=t.value===''?null:num(t.value);
