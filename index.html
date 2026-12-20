@@ -1298,9 +1298,13 @@ function renderScenarios() {
   };
   const taxCatch = (O) => { const c = S.C.find((c, i) => c.year > S.C[1].year && c.cumTax <= O[i].cumTax); return c ? c.year : null; };
   const worst = (O) => S.C.reduce((m, c, i) => (c.assets - O[i].assets < m.d ? {d: c.assets - O[i].assets, y: c.year} : m), {d: Infinity, y: 0});
-  const line = k => { const w = worst(S[k]); return `<b>C vs ${k}:</b> assets ahead for good from ${catchUp(S[k]) || 'never'} · cumulative tax lower from ${taxCatch(S[k]) || 'never'} · worst assets gap ${fmtK(w.d)} in ${w.y}`; };
+  const HL = {A:'#FDE047', B:'#C4B5FD'};
+  const beA = catchUp(S.A), beB = catchUp(S.B);
+  const mark = (k, y) => y ? `<mark style="background:${HL[k]}; color:inherit; padding:1px 5px; border-radius:4px;">${y}</mark>` : 'never';
+  const line = k => { const w = worst(S[k]); return `<b>C vs ${k}:</b> assets ahead for good from ${mark(k, catchUp(S[k]))} · cumulative tax lower from ${taxCatch(S[k]) || 'never'} · worst assets gap ${fmtK(w.d)} in ${w.y}`; };
   const tot = k => `<b>${k}</b>: total tax ${fmtK(S[k][n-1].cumTax)}, converted ${fmtK(S[k].reduce((a, r) => a + r.conv, 0))}, final assets ${fmtK(S[k][n-1].assets)}`;
-  $('scen-summary').innerHTML = [tot('A'), tot('B'), tot('C'), line('A'), line('B')].join('<br>');
+  $('scen-summary').innerHTML = [tot('A'), tot('B'), tot('C'), line('A'), line('B'),
+    '<span style="font-size:11px;color:#888;">Highlighted rows in the table mark these break-even years: ' + mark('A', 'vs A') + ' ' + mark('B', 'vs B') + '</span>'].join('<br>');
   // chart: total assets
   const ctx = $('scenChart').getContext('2d');
   if (scenChart) scenChart.destroy();
@@ -1311,10 +1315,12 @@ function renderScenarios() {
   const groups = [['Total tax','tax'],['Cumulative tax','cumTax'],['Cash','cash'],['Trad IRA','trad'],['Roth IRA','roth'],['Total assets','assets']];
   let h = '<thead><tr><th style="text-align:left">Age</th><th style="text-align:left">Year</th>' + groups.map(g => `<th colspan="3" style="text-align:center;border-left:1px solid #ddd">${g[0]}</th>`).join('') + '</tr><tr><th></th><th></th>' +
     groups.map(() => ['A','B','C'].map((k, i) => `<th style="${i === 0 ? 'border-left:1px solid #ddd;' : ''}color:${col[k]}">${k}</th>`).join('')).join('') + '</tr></thead><tbody>';
-  h += S.C.map((r, i) => `<tr><td style="text-align:left">${r.age}</td><td style="text-align:left">${r.year}</td>` + groups.map(g => ['A','B','C'].map((k, j) => {
-    const best = g[1] === 'tax' || g[1] === 'cumTax' ? Math.min(S.A[i][g[1]], S.B[i][g[1]], S.C[i][g[1]]) : Math.max(S.A[i][g[1]], S.B[i][g[1]], S.C[i][g[1]]);
+  const rowBg = y => { const a = y === beA, b = y === beB;
+    if (a && b) return `background:linear-gradient(90deg, ${HL.A} 50%, ${HL.B} 50%);`;
+    return a ? `background:${HL.A};` : (b ? `background:${HL.B};` : ''); };
+  h += S.C.map((r, i) => `<tr><td style="text-align:left;${rowBg(r.year)}">${r.age}</td><td style="text-align:left;${rowBg(r.year)}">${r.year}</td>` + groups.map(g => ['A','B','C'].map((k, j) => {
     const v = S[k][i][g[1]];
-    return `<td style="${j === 0 ? 'border-left:1px solid #ddd;' : ''}${v === best && g[1] !== 'cash' ? 'font-weight:600;' : ''}">${fmtK(v)}</td>`; }).join('')).join('') + '</tr>').join('') + '</tbody>';
+    return `<td style="${j === 0 ? 'border-left:1px solid #ddd;' : ''}${g[1] === 'assets' ? rowBg(r.year) : ''}">${fmtK(v)}</td>`; }).join('')).join('') + '</tr>').join('') + '</tbody>';
   $('scen-table').innerHTML = h;
 }
 
