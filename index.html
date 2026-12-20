@@ -420,6 +420,14 @@ function resetYearlyOverrides() {
 
 function setYearlyOverride(year, field, value) {
   // capType is a string key ('nj200', 'irmaa0', etc.); all other fields are numeric
+  if (field === 'conv') {
+    // Manual conversion amount for this year; blank clears it (back to optimizer/cap)
+    const txt = String(value).replace(/[^0-9]/g, '');
+    if (!YEARLY_OVERRIDES[year]) YEARLY_OVERRIDES[year] = {};
+    if (txt === '') delete YEARLY_OVERRIDES[year].conv; else YEARLY_OVERRIDES[year].conv = parseInt(txt);
+    update();
+    return;
+  }
   const val = field === 'capType'
     ? String(value)
     : (typeof value === 'number' ? value : (parseInt(String(value).replace(/[^0-9]/g, '')) || 0));
@@ -850,7 +858,11 @@ function project() {
     const tradAvail = Math.max(0, trad - rmdAmt);
 
     let actualConv;
-    if (strategy === 'fixed') {
+    const manualConv = override.conv;
+    if (manualConv !== undefined && manualConv !== null) {
+      // Manual per-year conversion typed into the table: ignores caps and strategy
+      actualConv = Math.min(manualConv, tradAvail);
+    } else if (strategy === 'fixed') {
       actualConv = Math.min(fixedConv, tradAvail);
     } else {
       // Pass rmdAmt as the "locked" mandatory distribution.
@@ -991,7 +1003,7 @@ function project() {
 
     rows.push({ year, age, conv: actualConv, netRothCredit, rmdAmt, convTax, njConvTax, totalConvTax,
       rmdTax, njRmdTax, totalRmdTax, totalTax, njTotalTax, effRate, trad, roth, niit, niitFromConv,
-      grossInc: baseGross, magi, irmaaLimit, irmaaHit, njCap, njCapHit, capType, magiCap, capHit,
+      convManual: manualConv !== undefined && manualConv !== null, grossInc: baseGross, magi, irmaaLimit, irmaaHit, njCap, njCapHit, capType, magiCap, capHit,
       margR: mr, baseOrdinary, capGains, divInt, medicalExpenses, hsaCoveredMedical, unreimbursedMedical, hsaBalance,
       cashFlowOut, cashFlowIn, netCashFlow, livingExpenses, njIncome, stayIncome, propertyTax, propRebate });
   }
@@ -1210,7 +1222,9 @@ function renderTable(rows) {
       <td>${fmt(r.unreimbursedMedical)}</td>
       <td>${fmtK(r.hsaBalance)}</td>
       <td>${fmt(r.baseOrdinary)}</td>
-      <td>${fmt(r.conv)}</td>
+      <td><input type="text" inputmode="numeric" value="${Math.round(r.conv)}" title="Type an amount to override this year's conversion (ignores the cap). Clear the box to return to automatic."
+            style="width:82px; font-size:12px; padding:3px 4px; border:1px solid ${r.convManual ? '#378ADD' : '#e0e0db'}; background:${r.convManual ? '#eaf3fd' : '#fff'}; border-radius:5px; text-align:right; font-family:inherit;"
+            onchange="setYearlyOverride(${r.year}, 'conv', this.value)"></td>
       <td>${r.rmdAmt > 0 ? fmt(r.rmdAmt) : '—'}</td>
       <td>${fmt(r.magi)}</td>
       <td>${fmt(r.njIncome)}</td>
